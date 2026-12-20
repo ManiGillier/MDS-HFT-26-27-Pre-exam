@@ -43,20 +43,29 @@
                 <canvas id="plot-ground"></canvas>
                 <div class="pip-label">GRND <span id="t-lat">---</span> <span id="t-lon">---</span></div>
             </div>
-            <!-- PiP inset: contextual ascent/orbit panel (lower-right) -->
+            <!-- PiP inset: ascent + orbital profiles (lower-right).
+                 Both always visible; the active one is big on top,
+                 the other small below — sizes/order swap at 100 km. -->
             <div id="pip-ascent" class="pip">
-                <div id="panel-mode" class="panel-mode">ASCENT PROFILE</div>
-                <canvas id="ascent"></canvas>
-                <canvas id="orbitpanel" style="display:none"></canvas>
-                <div class="ascent-legend" id="ascent-legend">
-                    <span class="lg-flow">— flown</span>
-                    <span class="lg-proj">- - predicted</span>
-                    <span class="lg-apo">- - apoapsis</span>
-                </div>
-                <div class="ascent-legend" id="orbit-legend" style="display:none">
-                    <span>Inc <b id="o-incl">---</b>°</span>
-                    <span>Ecc <b id="o-ecc">---</b></span>
-                    <span class="lg-vessel">● vessel</span>
+                <div id="profiles" class="mode-ascent">
+                    <div class="profile" id="profile-ascent">
+                        <div class="panel-mode">ASCENT PROFILE</div>
+                        <canvas id="ascent"></canvas>
+                        <div class="ascent-legend" id="ascent-legend">
+                            <span class="lg-flow">— flown</span>
+                            <span class="lg-proj">- - predicted</span>
+                            <span class="lg-apo">- - apoapsis</span>
+                        </div>
+                    </div>
+                    <div class="profile" id="profile-orbit">
+                        <div class="panel-mode">ORBITAL PROFILE</div>
+                        <canvas id="orbitpanel"></canvas>
+                        <div class="ascent-legend" id="orbit-legend">
+                            <span>Inc <b id="o-incl">---</b>°</span>
+                            <span>Ecc <b id="o-ecc">---</b></span>
+                            <span class="lg-vessel">● vessel</span>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>

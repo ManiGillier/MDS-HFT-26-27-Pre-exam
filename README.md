@@ -129,16 +129,20 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
   **compass rose** (ticks every 5°, labels every 30° with N/E/S/W)
   rotating with the ball. Older executors (no `axes`/`ref`) fall back
   to the legacy linear interior.
-- **Contextual attitude panel** next to the navball: ascent profile
-  (altitude vs downrange + ballistic prediction) below 100 km ASL, orbital
-  profile at 100 km and above. The orbit diagram derives the ellipse
-  from apo/peri alone (no clamping): sub-orbital arcs whose periapsis
-  lies inside Kerbin are drawn KSP map-view style — full ellipse with
-  Kerbin occluding the sub-surface part, "Pe below surface" label, no
-  periapsis marker. The vessel dot sits at its true position from true
-  anomaly and always lies exactly on the ellipse; an impact trajectory
-  (periapsis deep enough that the ellipse would not close) shows an
-  "Impact trajectory" notice instead.
+- **Contextual attitude panel** next to the navball: **both** profiles
+  are always visible, stacked — the active one big on top, the other
+  small below; at 100 km ASL they swap sizes and positions (CSS mode
+  classes, active label highlighted). Ascent profile: altitude vs
+  downrange + ballistic prediction, auto-scaled to the **full flown
+  history** (flown max altitude/downrange, current, predicted, apoapsis)
+  so no data ever crops off the edges. Orbital profile: the orbit
+  diagram derives the ellipse from apo/peri alone (no clamping):
+  sub-orbital arcs whose periapsis lies inside Kerbin are drawn KSP
+  map-view style — full ellipse with Kerbin occluding the sub-surface
+  part, "Pe below surface" label, no periapsis marker. The vessel dot
+  sits at its true position from true anomaly and always lies exactly
+  on the ellipse; an impact trajectory (periapsis deep enough that the
+  ellipse would not close) shows an "Impact trajectory" notice instead.
 
 ### PFD layout (single screen)
 

@@ -414,7 +414,9 @@ function drawOrbitDiagram(canvasId) {
 // ---- Contextual panel: ascent profile < 100 km, orbital profile >= 100 km ----
 
 const PANEL_ORBIT_ALT = 100000;  // meters ASL
-let panelMode = "ascent";
+// null = not yet applied: the first updateContextPanel() always sets the
+// mode classes, so the JS never relies on the HTML initial class state.
+let panelMode = null;
 
 function updateContextPanel() {
     const latest = history.length ? history[history.length - 1].payload : null;
@@ -424,17 +426,19 @@ function updateContextPanel() {
 
     if (mode !== panelMode) {
         panelMode = mode;
-        const isOrbit = mode === "orbit";
-        document.getElementById("ascent").style.display = isOrbit ? "none" : "block";
-        document.getElementById("orbitpanel").style.display = isOrbit ? "block" : "none";
-        document.getElementById("ascent-legend").style.display = isOrbit ? "none" : "flex";
-        document.getElementById("orbit-legend").style.display = isOrbit ? "flex" : "none";
-        document.getElementById("panel-mode").textContent =
-            isOrbit ? "ORBITAL PROFILE" : "ASCENT PROFILE";
+        // Swap sizes + order via CSS classes (active profile big on top).
+        // setupCanvas reads getBoundingClientRect on every draw, so the
+        // draws below pick up the new canvas sizes immediately.
+        const profiles = document.getElementById("profiles");
+        if (profiles) {
+            profiles.classList.toggle("mode-orbit", mode === "orbit");
+            profiles.classList.toggle("mode-ascent", mode === "ascent");
+        }
     }
 
-    if (panelMode === "orbit") drawOrbitDiagram("orbitpanel");
-    else drawAscent();
+    // Both profiles are always visible — draw both on every update.
+    drawAscent();
+    drawOrbitDiagram("orbitpanel");
 }
 
 function redrawAllPlots() {
@@ -1260,10 +1264,24 @@ function drawAscent() {
     }
 
     // --- ranges: X = downrange (nice round steps), Y = altitude ---
-    const rawMaxDist = Math.max(curDist, predMaxDist, 500);
+    // Scan the FULL flown history so nothing ever crops off the top or
+    // right edge — e.g. a lob that peaked at 150 km and is now down at
+    // 30 km with apo null must still show its whole flown trace (the old
+    // code only looked at current/predicted values and cropped it).
+    let flownMaxAlt = 0;
+    let flownMaxDist = 0;
+    for (let i = 0; i < samples.length; i++) {
+        const p = samples[i].payload;
+        if (p.alt_asl !== null && p.alt_asl !== undefined && p.alt_asl > flownMaxAlt) {
+            flownMaxAlt = p.alt_asl;
+        }
+        if (dists[i] > flownMaxDist) flownMaxDist = dists[i];
+    }
+    const rawMaxDist = Math.max(curDist, predMaxDist, flownMaxDist, 500);
     const xStep = niceStep(rawMaxDist, 4);
     const xMax = Math.ceil(rawMaxDist / xStep) * xStep;
-    const hMax = Math.max(apo ? apo * 1.12 : 0, curAlt * 1.25, predApex * 1.08, 200);
+    const hMax = Math.max(apo ? apo * 1.12 : 0, curAlt * 1.25, predApex * 1.08,
+                          flownMaxAlt * 1.08, 200);
 
     const X = (d) => pad.left + (d / xMax) * plotW;
     const Y = (h) => pad.top + plotH - (h / hMax) * plotH;

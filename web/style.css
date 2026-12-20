@@ -276,12 +276,42 @@ value {
 
 #pip-ascent {
     right: 6px;
-    width: 252px;
+    width: 340px;
 }
 
-#pip-ascent canvas {
+/* Both profiles always visible, stacked. The active one is big on
+   top, the inactive one small below; mode classes swap sizes+order. */
+#profiles {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.profile {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+#profiles canvas {
     width: 100%;
-    height: 148px;
+    display: block;
+}
+
+#profiles.mode-ascent #profile-ascent { order: 1; }
+#profiles.mode-ascent #profile-orbit { order: 2; }
+#profiles.mode-ascent #ascent { height: 200px; }
+#profiles.mode-ascent #orbitpanel { height: 124px; }
+
+#profiles.mode-orbit #profile-orbit { order: 1; }
+#profiles.mode-orbit #profile-ascent { order: 2; }
+#profiles.mode-orbit #orbitpanel { height: 200px; }
+#profiles.mode-orbit #ascent { height: 124px; }
+
+/* Active profile label stands out */
+#profiles.mode-ascent #profile-ascent .panel-mode,
+#profiles.mode-orbit #profile-orbit .panel-mode {
+    color: var(--accent);
 }
 
 .pip-label {
