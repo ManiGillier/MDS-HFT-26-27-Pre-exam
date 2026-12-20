@@ -261,7 +261,8 @@ value {
    corners. */
 .pip {
     position: absolute;
-    bottom: 46px;
+    bottom: 6px; /* outside placement: free to descend below the ribbon
+                    level (the ribbon only spans the ball's width) */
     overflow: hidden; /* safety: never spill outside the ball-cell */
     background: rgba(13, 17, 23, 0.92);
     border: 1px solid var(--border);
@@ -289,16 +290,24 @@ value {
     width: 340px;
     /* Definite height capped to the ball-cell: on short windows the
        panel shrinks instead of sticking out above the cell top.
-       400px ≈ natural content height (200 + 124 canvases + chrome). */
-    height: min(400px, calc(100% - 54px));
+       400px ≈ natural content height (200 + 124 canvases + chrome).
+       Cap = cell height - bottom offset (6px) - top margin (8px). */
+    height: min(400px, calc(100% - 14px));
     display: flex;
     flex-direction: column;
 }
 
 @media (max-width: 1500px) {
-    /* Not enough room beside the ball: overlap its lower corners. */
-    #pip-ground { right: auto; left: 6px; }
-    #pip-ascent { left: auto; right: 6px; }
+    /* Not enough room beside the ball: overlap its lower corners,
+       kept above the heading ribbon (bottom: 46px) with the matching
+       height cap. */
+    #pip-ground { right: auto; left: 6px; bottom: 46px; }
+    #pip-ascent {
+        left: auto;
+        right: 6px;
+        bottom: 46px;
+        height: min(400px, calc(100% - 54px));
+    }
 }
 
 /* Both profiles always visible, stacked. The active one is big on
