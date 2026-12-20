@@ -37,6 +37,17 @@ SET tCmdH TO 0.
 SET tCmdP TO 0.
 SET tCmdR TO 0.
 SET tShutdownPending TO FALSE.
+// Surface-frame steering tracking. kOS re-evaluates a cooked STEERING
+// lock expression every physics tick, reading the CURRENT values of
+// the globals it references. The main loop therefore refreshes
+// tSurfLockDir/tSurfLockUp every iteration while tSurfTrack is TRUE
+// (SURFPROGRADE/SURFRETROGRADE active) so the lock follows the turning
+// velocity vector. Without the refresh the lock would hold the
+// direction snapshotted at keypress — the "not persistent" bug.
+SET tSurfTrack TO FALSE.
+SET tSurfSign TO 1.
+SET tSurfLockDir TO V(0,1,0).
+SET tSurfLockUp TO V(0,0,1).
 
 // --- helpers ---
 
@@ -79,53 +90,65 @@ FUNCTION handleGuide {
     SET tTarget TO tToks[2]:TOUPPER.
     IF tTarget = "PROGRADE" {
         LOCK STEERING TO PROGRADE.
+        SET tSurfTrack TO FALSE.
         SET tSteerMode TO "PROGRADE".
         PRINT "ACK " + tId.
     } ELSE IF tTarget = "RETROGRADE" {
         LOCK STEERING TO RETROGRADE.
+        SET tSurfTrack TO FALSE.
         SET tSteerMode TO "RETROGRADE".
         PRINT "ACK " + tId.
     } ELSE IF tTarget = "SURFPROGRADE" {
         // Surface-frame prograde (KSP navball SURFACE mode). The lock
-        // re-evaluates every tick, so it tracks the turning velocity
-        // vector. Roll reference: current ship up (perpendicular to the
-        // nose, so the lock converges without oscillation); if that is
+        // expression reads tSurfLockDir/tSurfLockUp, which the main
+        // loop refreshes every iteration while tSurfTrack is TRUE
+        // (kOS re-evaluates cooked locks each physics tick), so the
+        // ship tracks the turning velocity vector instead of holding
+        // the keypress snapshot. Roll reference: current ship up; if
         // near-parallel to the velocity, fall back to ship right.
-        // At rest (zero surface velocity) hold the current attitude.
-        IF SHIP:VELOCITY:SURFACE:MAG < 0.5 {
-            LOCK STEERING TO SHIP:FACING.
+        // Below 0.5 m/s prograde is undefined: hold the last
+        // direction (at keypress at rest: the current attitude).
+        SET tSurfSign TO 1.
+        SET tSurfTrack TO TRUE.
+        IF SHIP:VELOCITY:SURFACE:MAG >= 0.5 {
+            SET tSurfLockDir TO SHIP:VELOCITY:SURFACE:NORMALIZED * tSurfSign.
         } ELSE {
-            SET tSurfLockDir TO SHIP:VELOCITY:SURFACE:NORMALIZED.
-            SET tSurfLockUp TO SHIP:FACING * V(0,1,0).
-            IF ABS(VDOT(tSurfLockDir, tSurfLockUp)) > 0.99 {
-                SET tSurfLockUp TO SHIP:FACING * V(1,0,0).
-            }
-            LOCK STEERING TO LOOKDIRUP(tSurfLockDir, tSurfLockUp).
+            SET tSurfLockDir TO SHIP:FACING:VECTOR.
         }
+        SET tSurfLockUp TO SHIP:FACING * V(0,1,0).
+        IF ABS(VDOT(tSurfLockDir, tSurfLockUp)) > 0.99 {
+            SET tSurfLockUp TO SHIP:FACING * V(1,0,0).
+        }
+        LOCK STEERING TO LOOKDIRUP(tSurfLockDir, tSurfLockUp).
         SET tSteerMode TO "PROGRADE".
         PRINT "ACK " + tId.
     } ELSE IF tTarget = "SURFRETROGRADE" {
-        // Surface-frame retrograde — exact negation of surface prograde.
-        IF SHIP:VELOCITY:SURFACE:MAG < 0.5 {
-            LOCK STEERING TO SHIP:FACING.
+        // Surface-frame retrograde — exact negation of surface
+        // prograde. Same live-tracking scheme as SURFPROGRADE.
+        SET tSurfSign TO -1.
+        SET tSurfTrack TO TRUE.
+        IF SHIP:VELOCITY:SURFACE:MAG >= 0.5 {
+            SET tSurfLockDir TO SHIP:VELOCITY:SURFACE:NORMALIZED * tSurfSign.
         } ELSE {
-            SET tSurfLockDir TO SHIP:VELOCITY:SURFACE:NORMALIZED * -1.
-            SET tSurfLockUp TO SHIP:FACING * V(0,1,0).
-            IF ABS(VDOT(tSurfLockDir, tSurfLockUp)) > 0.99 {
-                SET tSurfLockUp TO SHIP:FACING * V(1,0,0).
-            }
-            LOCK STEERING TO LOOKDIRUP(tSurfLockDir, tSurfLockUp).
+            SET tSurfLockDir TO SHIP:FACING:VECTOR.
         }
+        SET tSurfLockUp TO SHIP:FACING * V(0,1,0).
+        IF ABS(VDOT(tSurfLockDir, tSurfLockUp)) > 0.99 {
+            SET tSurfLockUp TO SHIP:FACING * V(1,0,0).
+        }
+        LOCK STEERING TO LOOKDIRUP(tSurfLockDir, tSurfLockUp).
         SET tSteerMode TO "RETROGRADE".
         PRINT "ACK " + tId.
     } ELSE IF tTarget = "UP" {
         LOCK STEERING TO UP.
+        SET tSurfTrack TO FALSE.
         SET tSteerMode TO "UP".
         PRINT "ACK " + tId.
     } ELSE IF tTarget = "KILL" {
         // Release the steering lock entirely — back to manual
         // control / SAS. Mode returns to NONE (no lock active).
         UNLOCK STEERING.
+        SET tSurfTrack TO FALSE.
         SET tSteerMode TO "NONE".
         PRINT "ACK " + tId.
     } ELSE IF tTarget = "HEADING" {
@@ -157,6 +180,7 @@ FUNCTION handleGuide {
         IF tR > 180 { SET tR TO 180. }
         IF tR < -180 { SET tR TO -180. }
         LOCK STEERING TO HEADING(tH, tP, tR).
+        SET tSurfTrack TO FALSE.
         SET tSteerMode TO "HEADING".
         SET tCmdH TO tH.
         SET tCmdP TO tP.
@@ -456,7 +480,7 @@ FUNCTION printTelemetry {
 // --- main loop ---
 
 CLEARSCREEN.
-PRINT "KMC executor v0.8.1 — telemetry + commands".
+PRINT "KMC executor v0.8.2 — telemetry + commands".
 PRINT "Telemetry every " + tTelemPeriod + "s; orders via terminal input.".
 PRINT "".
 
@@ -494,6 +518,23 @@ UNTIL FALSE {
     IF TIME:SECONDS - tLastTelem >= tTelemPeriod {
         SET tLastTelem TO TIME:SECONDS.
         printTelemetry().
+    }
+
+    // --- surface-frame steering tracking (every iteration) ---
+    // kOS re-evaluates the STEERING lock expression every physics
+    // tick, reading the CURRENT tSurfLockDir/tSurfLockUp globals.
+    // Refresh them here so a SURFPROGRADE/SURFRETROGRADE lock follows
+    // the turning velocity vector instead of holding the direction
+    // snapshotted at keypress. Below 0.5 m/s the prograde direction
+    // is undefined — keep the last snapshot (attitude hold).
+    IF tSurfTrack {
+        IF SHIP:VELOCITY:SURFACE:MAG >= 0.5 {
+            SET tSurfLockDir TO SHIP:VELOCITY:SURFACE:NORMALIZED * tSurfSign.
+            SET tSurfLockUp TO SHIP:FACING * V(0,1,0).
+            IF ABS(VDOT(tSurfLockDir, tSurfLockUp)) > 0.99 {
+                SET tSurfLockUp TO SHIP:FACING * V(1,0,0).
+            }
+        }
     }
     WAIT 0.
 }
