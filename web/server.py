@@ -35,6 +35,13 @@ class KMCRequestHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=STATIC_DIR, **kwargs)
 
+    def end_headers(self):
+        # No heuristic caching: during development the files change
+        # often and browsers would otherwise serve stale JS/HTML
+        # (SimpleHTTPRequestHandler sends only Last-Modified).
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def do_GET(self):
         if self.path.startswith("/api/"):
             self._proxy("GET")
