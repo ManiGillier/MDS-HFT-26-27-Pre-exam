@@ -1,0 +1,2 @@
+# No external dependencies — bridge uses only Python stdlib
+# (socket, json, urllib, logging, re, struct, dataclasses)

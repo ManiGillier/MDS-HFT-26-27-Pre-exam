@@ -1,0 +1,174 @@
+"""
+KMC bridge service.
+
+Connects to the kOS telnet server, attaches to a vessel's CPU,
+starts the executor script, and forwards telemetry to core-api.
+
+Telemetry-only milestone: this version never sends commands to the
+game. It only reads the terminal stream.
+
+Env vars:
+  KOS_HOST       — kOS telnet host (default: host.docker.internal)
+  KOS_PORT       — kOS telnet port (default: 5410)
+  CPU_INDEX      — CPU selection number in attach menu (default: 1)
+  CORE_API_URL   — core-api base URL (default: http://core-api:8000)
+  EXECUTOR_SCRIPT — script name to run (default: executor)
+  RECONNECT_MIN  — min reconnect backoff seconds (default: 1)
+  RECONNECT_MAX  — max reconnect backoff seconds (default: 30)
+"""
+
+import json
+import logging
+import os
+import socket
+import time
+import urllib.request
+import urllib.error
+
+from telnet_client import TelnetClient
+from parser import LineAssembler
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+log = logging.getLogger("bridge")
+
+# Configuration from environment
+KOS_HOST = os.getenv("KOS_HOST", "host.docker.internal")
+KOS_PORT = int(os.getenv("KOS_PORT", "5410"))
+CPU_INDEX = os.getenv("CPU_INDEX", "1")
+CORE_API_URL = os.getenv("CORE_API_URL", "http://core-api:8000")
+EXECUTOR_SCRIPT = os.getenv("EXECUTOR_SCRIPT", "executor")
+RECONNECT_MIN = float(os.getenv("RECONNECT_MIN", "1"))
+RECONNECT_MAX = float(os.getenv("RECONNECT_MAX", "30"))
+
+
+class Bridge:
+    def __init__(self):
+        self.client: TelnetClient | None = None
+        self.assembler = LineAssembler()
+        self.connected = False
+        self.attached = False
+        self._reconnect_delay = RECONNECT_MIN
+
+    def run(self) -> None:
+        """Main loop: connect, read, forward. Reconnect on failure."""
+        while True:
+            try:
+                self._connect_and_run()
+            except (ConnectionError, OSError) as e:
+                log.warning("Connection lost: %s", e)
+            except Exception as e:
+                log.error("Unexpected error: %s", e, exc_info=True)
+            finally:
+                self._cleanup()
+
+            log.info("Reconnecting in %.0fs...", self._reconnect_delay)
+            time.sleep(self._reconnect_delay)
+            self._reconnect_delay = min(
+                self._reconnect_delay * 2, RECONNECT_MAX
+            )
+
+    def _connect_and_run(self) -> None:
+        """Connect, attach, start executor, read stream."""
+        log.info("Connecting to %s:%d...", KOS_HOST, KOS_PORT)
+        self.client = TelnetClient(KOS_HOST, KOS_PORT)
+        self.client.connect()
+        self.connected = True
+        self._reconnect_delay = RECONNECT_MIN
+        log.info("Connected. Reading attach menu...")
+
+        # Read the welcome menu (wait for the ">" prompt)
+        self._read_until(">", timeout=10)
+
+        # Select CPU by typing its number + Enter
+        log.info("Attaching to CPU #%s...", CPU_INDEX)
+        self.client.send_line(CPU_INDEX)
+        time.sleep(1.0)
+        self._read_available()
+        self.attached = True
+        log.info("Attached. Starting executor '%s'...", EXECUTOR_SCRIPT)
+
+        # Start the executor script
+        self.client.send_line(f"run {EXECUTOR_SCRIPT}.")
+        time.sleep(0.5)
+        self._read_available()
+
+        # Main read loop — forward everything to the parser
+        log.info("Read loop active. Forwarding telemetry to %s", CORE_API_URL)
+        while True:
+            data = self.client.recv()
+            if not data:
+                continue
+            lines = self.assembler.feed(data)
+            for line in lines:
+                self._handle_line(line)
+
+    def _handle_line(self, line) -> None:
+        """Handle a parsed line from the terminal stream."""
+        if line.is_telemetry and line.telemetry:
+            self._forward_telemetry(line.telemetry)
+        elif line.is_ack:
+            log.info("ACK: %s", line.ack_id)
+        elif line.is_nak:
+            log.warning("NAK: %s (%s)", line.nak_id, line.nak_reason)
+        elif line.clean:
+            log.debug("noise: %r", line.clean[:120])
+
+    def _forward_telemetry(self, telemetry: dict) -> None:
+        """POST a telemetry sample to core-api."""
+        url = f"{CORE_API_URL}/api/telemetry"
+        data = json.dumps(telemetry).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                if resp.status not in (200, 201):
+                    log.warning("Telemetry POST returned %d", resp.status)
+        except urllib.error.URLError as e:
+            log.warning("Failed to forward telemetry: %s", e)
+        except Exception as e:
+            log.warning("Telemetry forward error: %s", e)
+
+    def _read_until(self, marker: str, timeout: float = 10) -> str:
+        """Read from the socket until marker appears or timeout."""
+        buf = ""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                data = self.client.recv()
+                text = data.decode("utf-8", errors="replace")
+                buf += text
+                if marker in buf:
+                    break
+            except (socket.timeout, TimeoutError):
+                break
+        return buf
+
+    def _read_available(self) -> str:
+        """Read whatever is available without blocking."""
+        try:
+            data = self.client.recv_available()
+            return data.decode("utf-8", errors="replace")
+        except Exception:
+            return ""
+
+    def _cleanup(self) -> None:
+        self.connected = False
+        self.attached = False
+        if self.client:
+            self.client.close()
+            self.client = None
+
+
+if __name__ == "__main__":
+    log.info("KMC bridge starting (telemetry-only mode)")
+    log.info("  KOS_HOST=%s KOS_PORT=%d CPU_INDEX=%s", KOS_HOST, KOS_PORT, CPU_INDEX)
+    log.info("  CORE_API_URL=%s", CORE_API_URL)
+    bridge = Bridge()
+    bridge.run()
