@@ -274,10 +274,30 @@ strip shows the active steering mode; the navball heading bug and the
 prograde/retrograde markers track the selected frame; the dials
 initialize from the executor's commanded/actual state on reload.
 
-**Real capture** (guidance batch on the pad, validation.md §4.5,
-executor v0.3+): *see validation.md*; in-flight validation of the
-full PFD (navball projection, profile swap at 100 km, surface/orbital
-prograde tracking): *capture pending* — requires a recorded flight.
+**Real capture — in-flight guidance session** (2026-12-20 21:42–22:00
+UTC, 1 Hz monitor log + outbox DB; executor v0.8.x). 39 commands in the
+window (23 GUIDE, 7 STAGE, 9 THROTTLE), all reaching ACKED. Round-trips:
+STAGE avg 0.95 s (max 1.32 s), GUIDE avg 1.92 s (max 8.0 s — ACK-loss
+retries), THROTTLE avg 2.74 s (max 8.2 s — includes the stale-redelivery
+incident of validation.md §6.1, fixed since).
+
+**Target-vs-actual tracking, verified in flight** (monitor log quotes):
+
+```text
+21:43:13  steer=HEADING cmd=0.0/79.0/0.0  pitch=87.9  head=59.3   ← slewing toward the commanded attitude
+21:45:39  steer=HEADING cmd=1.0/0.0/0.0   pitch=0.1   head=359.8  ← CONVERGED at 60 km, vs=1351 m/s
+21:48:08  steer=HEADING cmd=0.0/0.0/0.0   pitch=0     head=0      ← ORBITING at 98 km
+21:48:35  steer=RETROGRADE                (retrograde hold exercised at high altitude)
+```
+
+Steering modes exercised during the session: HEADING hold, RETROGRADE
+hold, NONE/KILL. The one real bug found in this session (stale state
+redelivery overwriting a newer ACKed command) is recorded and fixed in
+[validation.md](validation.md) §6.1.
+
+Status: **verified in flight** (capture above). Visual PFD checks
+(navball projection, profile swap at 100 km, surface/orbital prograde
+markers) still need a captioned screenshot session — see `docs/media/`.
 
 ## E6 — UI-drawn flight path, server-side guidance (phase 3, stretch)
 

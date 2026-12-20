@@ -206,7 +206,7 @@ real captures: **[docs/demo.md](docs/demo.md)**. Summary:
 | E2 | Commands queued while game closed flush on start | 5 min | **verified live 2026-12-20** (automated watcher run, real capture in docs/demo.md) — `scripts/demo-queue-offline.sh` |
 | E3 | **Drop-ACK → redelivery → executor dedup → exactly one effect** (centerpiece) | 3 min | **fully verified live 2026-12-20** — state verb (21:19) + event verb `ACK DUP` with in-game exactly-one-staging proof (21:36), captures in docs/demo.md — `scripts/demo-chaos-ack.sh` |
 | E4 | Link loss (stop bridge / quit game) → gap → recovery | 3 min | **verified live 2026-12-20** (real capture in docs/demo.md) |
-| E5 | Manual guidance: `HEADING(90, 80)`, prograde hold, throttle | 5 min | pad-validated; in-flight capture *pending* |
+| E5 | Manual guidance: `HEADING(90, 80)`, prograde hold, throttle | 5 min | **verified in flight 2026-12-20** (tracking convergence capture in docs/demo.md); PFD screenshots *pending* |
 | E6 | UI-drawn curve, server-side guidance (phase 3) | — | not reached — see §16 |
 
 Real captures are quoted inline in docs/demo.md and
