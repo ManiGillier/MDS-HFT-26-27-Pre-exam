@@ -84,6 +84,7 @@ class TelemetrySample(BaseModel):
     every field depending on vessel state (e.g., no orbit when landed).
     """
     ut: float | None = None
+    boot: float | None = None
     met: float | None = None
     alt_asl: float | None = None
     alt_agl: float | None = None
@@ -145,13 +146,40 @@ def get_stats():
 
 @app.post("/api/telemetry", response_model=TelemetryResponse)
 async def ingest_telemetry(sample: TelemetrySample):
-    """Ingest a telemetry sample from the bridge."""
+    """Ingest a telemetry sample from the bridge.
+
+    Detects executor restarts via the `boot` field (unique per script
+    start). When the boot_id changes, all previous telemetry is cleared
+    and a reset event is broadcast to WebSocket clients.
+    """
     global latest_sample
     stats["samples_received"] += 1
     stats["bridge_posts"] += 1
 
     payload = sample.model_dump(exclude_none=True)
     payload["_received_at"] = datetime.now(timezone.utc).isoformat()
+
+    # --- Boot change detection: reset on executor restart ---
+    boot_id = payload.get("boot")
+    if boot_id is not None:
+        boot_str = str(int(boot_id))
+        try:
+            stored_boot = db.get_meta("boot_id")
+            if stored_boot is not None and stored_boot != boot_str:
+                deleted = db.clear_telemetry()
+                log.info(
+                    "New boot detected (%s -> %s). Cleared %d samples.",
+                    stored_boot, boot_str, deleted,
+                )
+                # Reset in-memory state and counters
+                latest_sample = None
+                stats["samples_received"] = 1  # this sample
+                stats["samples_stored"] = 0
+                # Notify WS clients to clear their local history
+                await broadcast_to_ws({"type": "reset", "boot_id": boot_str})
+            db.set_meta("boot_id", boot_str)
+        except Exception as e:
+            log.error("Boot detection failed: %s", e)
 
     # Store in Postgres (sync call, runs in thread pool via FastAPI)
     try:
@@ -197,6 +225,20 @@ def get_history(limit: int = 300):
     limit = min(max(limit, 1), 5000)
     rows = db.get_telemetry_history(limit=limit, session_id=SESSION_ID)
     return {"samples": rows, "count": len(rows)}
+
+
+@app.post("/api/telemetry/reset")
+async def manual_reset():
+    """Manually clear all telemetry data and notify WS clients."""
+    global latest_sample
+    deleted = db.clear_telemetry()
+    latest_sample = None
+    stats["samples_received"] = 0
+    stats["samples_stored"] = 0
+    stats["samples_dropped"] = 0
+    await broadcast_to_ws({"type": "reset", "boot_id": "manual"})
+    log.info("Manual reset: cleared %d samples", deleted)
+    return {"status": "ok", "deleted": deleted}
 
 
 @app.websocket("/ws/telemetry")

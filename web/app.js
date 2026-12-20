@@ -42,6 +42,13 @@ function connect() {
     ws.onmessage = (event) => {
         try {
             const msg = JSON.parse(event.data);
+            if (msg.type === "reset") {
+                // Server cleared telemetry (new boot or manual reset).
+                // Clear local history so plots start fresh.
+                history.length = 0;
+                console.log("Reset received from server (boot:", msg.boot_id + ")");
+                return;
+            }
             if (msg.payload) {
                 handleTelemetry(msg);
             }

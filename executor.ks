@@ -141,6 +141,7 @@ FUNCTION printTelemetry {
 
     SET tJson TO "{".
     SET tJson TO tJson + jq("ut") + ":" + jf(tUt, 1) + ",".
+    SET tJson TO tJson + jq("boot") + ":" + jf(tMissionStart, 0) + ",".
     SET tJson TO tJson + jq("met") + ":" + jf(tMet, 1) + ",".
     SET tJson TO tJson + jq("alt_asl") + ":" + jf(tAltAsl, 1) + ",".
     SET tJson TO tJson + jq("alt_agl") + ":" + jf(tAltAgl, 1) + ",".

@@ -14,3 +14,11 @@ CREATE INDEX IF NOT EXISTS idx_telemetry_session
 
 CREATE INDEX IF NOT EXISTS idx_telemetry_received
     ON telemetry (received_at DESC);
+
+-- Key-value store for persistent state (e.g., current boot_id).
+-- Survives core-api restarts so boot detection works across restarts.
+CREATE TABLE IF NOT EXISTS meta (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL,
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
