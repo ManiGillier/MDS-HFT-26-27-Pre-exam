@@ -10,15 +10,32 @@
 # the queue flushes. The recorded demo (docs/demo-script.md) uses STAGE+ABORT
 # on the pad, as the plan specifies.
 #
+# Link state note: game_connected is only refreshed by bridge polls, so
+# while the bridge cannot reach the game it keeps its last value. This
+# script therefore treats the link as UP only when bridge_alive AND
+# game_connected are both true.
+#
 # Usage:  ./scripts/demo-queue-offline.sh
 # Env:    API_BASE (default http://localhost:8080/api)
+#         WAIT_ROUNDS (default 36 = 3 min at 5 s/round) — how long to wait
+#         for the game link to come back before giving up (commands stay
+#         safely PENDING either way).
 
 set -u
 API="${API_BASE:-http://localhost:8080/api}"
+WAIT_ROUNDS="${WAIT_ROUNDS:-36}"
 
 # --- tiny JSON helper (python3 is present wherever KMC is developed) -------
 jget() { # jget <key> : read key from JSON on stdin
   python -c "import sys,json; d=json.load(sys.stdin); print(d.get('$1',''))" 2>/dev/null
+}
+
+link_up() { # prints True only when bridge alive AND game connected
+  curl -s "$API/stats" | python -c "
+import sys, json
+d = json.load(sys.stdin)
+print('True' if (d.get('bridge_alive') and d.get('game_connected')) else 'False')
+" 2>/dev/null
 }
 
 echo "=== KMC demo — offline queueing (durable outbox) ==="
@@ -26,9 +43,8 @@ echo "API: $API"
 echo
 
 # 1. The demo is meant to run with the game closed. Warn if the link is up.
-game=$(curl -s "$API/stats" | jget game_connected)
-if [ "$game" = "True" ]; then
-  echo "WARNING: the game link is UP (game_connected=true)."
+if [ "$(link_up)" = "True" ]; then
+  echo "WARNING: the game link is UP (bridge alive + game connected)."
   echo "This demo is meant to run with KSP closed; commands would flush"
   echo "immediately instead of queueing."
   read -r -p "Continue anyway? [y/N] " ans
@@ -58,18 +74,18 @@ for c in json.load(sys.stdin)['commands']:
 echo
 echo "--- Now start KSP, load a craft and boot the executor"
 echo "    (run boot.ks on the kOS computer). The queue will flush by itself."
-echo "    Waiting up to 3 minutes for the game link..."
+echo "    Waiting up to $((WAIT_ROUNDS*5/60)) min for the game link..."
 
 # 4. Wait for the link, then watch the two commands flush to ACKED.
-for i in $(seq 1 36); do
+for i in $(seq 1 "$WAIT_ROUNDS"); do
   sleep 5
-  game=$(curl -s "$API/stats" | jget game_connected)
-  if [ "$game" = "True" ]; then
+  if [ "$(link_up)" = "True" ]; then
     echo "    game link UP after ~$((i*5))s — watching the flush:"
     break
   fi
-  if [ "$i" = "36" ]; then
+  if [ "$i" = "$WAIT_ROUNDS" ]; then
     echo "    (timeout — link still down; commands remain safely PENDING)"
+    echo "    They will flush automatically on the next game start."
     exit 0
   fi
 done

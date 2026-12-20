@@ -99,25 +99,46 @@ backoff) → row `ACKED`. What happens next depends on the verb class
   `deduped_at_executor` unchanged. (With `THROTTLE 0` the throttle is
   set to 0 twice — same result.)
 
-**Real capture** (mechanism validated in milestone 2 by simulating ACK
-loss — validation.md §4.3, 2026-12-20):
+**Real capture — live chaos-flag run** (2026-12-20 21:19 UTC, vessel
+coasting in space, `THROTTLE 0` state-verb variant, script output):
 
 ```text
+--- Counters before:  sent=0 acked=0 redeliveries=0 deduped=0
+--- Chaos armed: drop_next_ack=true
+--- Sent THROTTLE as cmd 0fb81750:
+    t+1s  SENT attempts=1
+    t+5s  PENDING attempts=1      ← ACK swallowed, ACK-timeout retry
+    t+6s  ACKED attempts=2        ← redelivered, plain ACK (state verb)
+--- Counters after:  sent=2 acked=1 redeliveries=1 deduped=0
+```
+
+Same run, service logs (the bridge swallows the ACK — chaos flags ride
+in the poll responses):
+
+```text
+21:19:01.629  bridge: Typing order: 'THROTTLE 0fb81750 0' (attempt 1)
+21:19:02.274  bridge: CHAOS: swallowed ACK 0fb81750 — row stays SENT for redelivery/dedup
+21:19:02.527  bridge: CHAOS: cleared drop_next_ack server-side (consumed)
+21:19:07.532  bridge: Typing order: 'THROTTLE 0fb81750 0' (attempt 2)
+21:19:08.326  bridge: ACK: 0fb81750
+21:19:07.475  core-api.dispatcher: Dispatching THROTTLE 0fb81750 (attempt 2)
+21:19:08.332  core-api.dispatcher: ACK 0fb81750
+```
+
+**Real capture — dedup path** (event verb, milestone-2 validation
+— validation.md §4.2/§4.3, 2026-12-20):
+
+```text
+ABORT aa00000a          →  ACK aa00000a
+ABORT aa00000a (again)  →  ACK aa00000a DUP     ← not re-executed
 Simulated ACK loss (row reset to PENDING) → PASS — redelivery typed,
 executor returned `ACK <id> DUP`, deduped_at_executor=1, row ACKED
 — exactly one effect across two deliveries
 ```
 
-Real dedup answer typed into the running executor (validation.md §4.2):
-
-```text
-ABORT aa00000a          →  ACK aa00000a
-ABORT aa00000a (again)  →  ACK aa00000a DUP
-```
-
-Status: mechanism **verified**; the live chaos-flag run of this exact
-experiment (drop_next_ack armed via `POST /api/chaos`): *capture
-pending*.
+Status: state-verb redelivery **verified live** (capture above);
+event-verb `ACK DUP` under the live chaos flag: *capture pending*
+(pad run with `VERB=STAGE`).
 
 ## E4 — Link loss and recovery (3 min)
 

@@ -3,7 +3,8 @@
 #
 # Arms the chaos flag drop_next_ack, sends ONE command, and shows the
 # at-least-once delivery cycle live:
-#   SENT -> (ACK dropped by core-api) -> ACK-timeout retry -> ACKed.
+#   SENT -> (ACK swallowed by the bridge — chaos flags ride in the poll
+#   responses) -> ACK-timeout retry -> ACKed.
 #
 # Verb class matters (executor.ks):
 #   - EVENT verbs (STAGE, ABORT): the executor dedups by cmdId, so the
