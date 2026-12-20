@@ -70,6 +70,18 @@ function updateGauges(p) {
     document.getElementById("g-q").textContent = fmt(p.q, 4);
     document.getElementById("g-force").textContent = fmt(p.g_force, 2);
 
+    // Session maxima (Max-Q / peak G) — computed from history, so they
+    // reset together with the telemetry history on executor reboot.
+    let maxQ = null, maxG = null;
+    for (const s of history) {
+        const pl = s.payload;
+        if (!pl) continue;
+        if (pl.q !== null && pl.q !== undefined && (maxQ === null || pl.q > maxQ)) maxQ = pl.q;
+        if (pl.g_force !== null && pl.g_force !== undefined && (maxG === null || pl.g_force > maxG)) maxG = pl.g_force;
+    }
+    document.getElementById("g-q-max").textContent = maxQ !== null ? "max " + fmt(maxQ, 4) : "";
+    document.getElementById("g-force-max").textContent = maxG !== null ? "max " + fmt(maxG, 2) : "";
+
     // Fuel bars
     updateBar("bar-fuel", p.fuel, p.fuel_max);
     updateBar("bar-oxidizer", p.oxidizer, p.oxidizer_max);
