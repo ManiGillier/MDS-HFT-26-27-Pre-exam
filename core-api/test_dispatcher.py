@@ -130,6 +130,24 @@ class FakeStore:
                 return (dict(r), "retry")
         return None
 
+    def cmd_newer_acked_same_verb(self, row):
+        newer = [r for r in self.rows.values()
+                 if r["verb"] == row["verb"] and r["status"] == "ACKED"
+                 and r["created_at"] > row["created_at"]]
+        if not newer:
+            return None
+        newer.sort(key=lambda r: r["created_at"])
+        return newer[-1]["short_id"]
+
+    def cmd_supersede(self, row_id, by_short_id):
+        r = self.rows[row_id]
+        if r["status"] != "PENDING":
+            return None
+        r["status"] = "SUPERSEDED"
+        r["last_error"] = f"superseded by newer {by_short_id}"
+        r["updated_at"] = self._now()
+        return dict(r)
+
 
 def make_dispatcher():
     clock = FakeClock()
@@ -316,6 +334,89 @@ def test_ack_for_unknown_ignored():
     print("PASS ACK/NAK for unknown command ignored")
 
 
+def test_stale_state_redelivery_superseded():
+    """Field bug 2026-12-20 (live flight): THROTTLE 1.0 loses its ACK,
+    the newer THROTTLE 0 is dispatched and ACKed first, then the stale
+    1.0 becomes due again — it must be SUPERSEDED, never re-typed
+    (latest-wins for state commands)."""
+    clock, store, d = make_dispatcher()
+    old = store.insert("aa000001", "THROTTLE", {"value": 1.0}, "state")
+    clock.advance(1.0)
+    new = store.insert("aa000002", "THROTTLE", {"value": 0.0}, "state")
+    d.note_poll(game_connected=True)
+    d.tick()  # old -> SENT (oldest first)
+    assert store.rows[old["id"]]["status"] == "SENT"
+
+    # old's ACK is lost: timeout -> PENDING with 1 s backoff (due at t=8)
+    clock.advance(6.0)  # t=7
+    d.note_poll(game_connected=True)
+    d.tick()
+    assert store.rows[old["id"]]["status"] == "PENDING"
+    # new dispatches in the same tick (old's backoff not elapsed)
+    assert store.rows[new["id"]]["status"] == "SENT"
+    d.handle_ack("aa000002")
+    assert store.rows[new["id"]]["status"] == "ACKED"
+
+    # old becomes due again -> SUPERSEDED, never re-sent
+    clock.advance(10.0)  # t=17
+    d.note_poll(game_connected=True)
+    events = d.tick()
+    assert store.rows[old["id"]]["status"] == "SUPERSEDED"
+    assert store.rows[old["id"]]["attempts"] == 1  # never re-typed
+    assert d.counters["superseded"] == 1
+    assert any(e["event"] == "superseded" for e in events)
+    assert not any(e["event"] == "sent" for e in events)
+    print("PASS stale state redelivery superseded (latest-wins)")
+
+
+def test_event_rows_never_superseded():
+    """STAGE/ABORT are distinct effects: a redelivered event row is
+    always re-sent (the executor dedups it), never superseded."""
+    clock, store, d = make_dispatcher()
+    old = store.insert("aa000003", "STAGE", {}, "event")
+    clock.advance(1.0)
+    new = store.insert("aa000004", "STAGE", {}, "event")
+    d.note_poll(game_connected=True)
+    d.tick()  # old -> SENT
+    clock.advance(6.0)  # t=7
+    d.note_poll(game_connected=True)
+    d.tick()  # old timeout -> PENDING; new -> SENT
+    assert store.rows[new["id"]]["status"] == "SENT"
+    d.handle_ack("aa000004")
+    clock.advance(10.0)  # t=17
+    d.note_poll(game_connected=True)
+    events = d.tick()
+    assert store.rows[old["id"]]["status"] == "SENT"
+    assert store.rows[old["id"]]["attempts"] == 2
+    assert d.counters["superseded"] == 0
+    assert any(e["event"] == "sent" and e["command"]["short_id"] == "aa000003"
+               for e in events)
+    print("PASS event rows never superseded")
+
+
+def test_different_verb_not_superseded():
+    """Supersede is per channel (verb): a newer ACKed GUIDE must not
+    suppress an older pending THROTTLE."""
+    clock, store, d = make_dispatcher()
+    old = store.insert("aa000005", "THROTTLE", {"value": 1.0}, "state")
+    clock.advance(1.0)
+    g = store.insert("aa000006", "GUIDE", {"target": "UP"}, "state")
+    d.note_poll(game_connected=True)
+    d.tick()  # old THROTTLE -> SENT
+    clock.advance(6.0)  # t=7
+    d.note_poll(game_connected=True)
+    d.tick()  # old timeout -> PENDING; GUIDE -> SENT
+    assert store.rows[g["id"]]["status"] == "SENT"
+    d.handle_ack("aa000006")  # GUIDE ACKed
+    clock.advance(10.0)  # t=17
+    d.note_poll(game_connected=True)
+    d.tick()  # old THROTTLE due again
+    assert store.rows[old["id"]]["status"] == "SENT"
+    assert store.rows[old["id"]]["attempts"] == 2
+    assert d.counters["superseded"] == 0
+    print("PASS different verb not superseded")
+
+
 if __name__ == "__main__":
     test_happy_path_pending_sent_acked()
     test_ack_timeout_redelivery_and_backoff()
@@ -325,4 +426,7 @@ if __name__ == "__main__":
     test_nak_retry_then_failed()
     test_dup_ack_counts_dedup()
     test_ack_for_unknown_ignored()
+    test_stale_state_redelivery_superseded()
+    test_event_rows_never_superseded()
+    test_different_verb_not_superseded()
     print("\nALL DISPATCHER TESTS PASSED")

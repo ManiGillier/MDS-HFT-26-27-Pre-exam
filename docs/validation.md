@@ -186,3 +186,51 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
   a rewind smaller than the tolerance combined with a very short
   previous flight could still collide undetected — an executor-side
   random/finer boot-id component would close it completely.
+
+## 6. Field bugs found in live flight (and fixed)
+
+### 6.1 Stale state redelivery overwrote a newer command (2026-12-20, fixed same day)
+
+**Symptom (user report, mid-ascent at ~70 km):** « I put the throttle to
+0, it does go to 0, and one second later it goes back to 100, ruining my
+ascent apoapsis. »
+
+**Reconstruction from the outbox DB + a 1 Hz telemetry monitor log**
+(both kept as evidence):
+
+```text
+21:46:33.3  THROTTLE 1.0 (d21de00a) enqueued  → applied (thr=1.0 at 21:46:36)
+            its ACK is LOST on the terminal channel
+21:46:36.7  THROTTLE 0.0 (3ffc7fa2) enqueued (user cuts throttle)
+21:46:40    1.0 hits ACK timeout → PENDING (1 s backoff → due at :41)
+            0.0 dispatches (old row not due yet) → ACKed 21:46:39.7
+21:46:41    telemetry thr=0.0 ✓ (user's intent applied)
+21:46:41    the stale 1.0 becomes due → REDELIVERED (attempt 2) → ACKed :41.5
+21:46:43    telemetry thr=1.0, thrust 400 kN — the zombie overwrote the 0 ✗
+```
+
+**Root cause:** the outbox guarantees order of *first* delivery
+(oldest-first, one SENT at a time), but under redelivery a stale row can
+be re-sent *after* a newer row completed: the ACK-timeout backoff
+delays the old row, letting the newer one overtake it, and state verbs
+are not deduped — so the stale value was re-applied last. Pattern A as
+originally implemented guaranteed at-least-once delivery and idempotent
+re-application, but not *latest-wins* ordering under redelivery.
+
+**Fix (core-api dispatcher + db, no executor change):** before a
+state-class row is marked SENT (first delivery or redelivery), the
+dispatcher checks for a newer row with the same verb already ACKed; if
+one exists the old row is marked `SUPERSEDED` (terminal, never typed)
+and a `superseded` WS event is broadcast. Event rows (STAGE/ABORT) are
+never superseded — each is a distinct effect, deduped executor-side.
+Schema CHECK constraint extended with `SUPERSEDED` (live migration +
+schema.sql). UI: outbox shows the status, console logs the event,
+`/api/stats` exposes a `superseded` counter.
+
+**Verification:** 3 new dispatcher unit tests, incl. an exact
+reproduction of the incident timeline (old THROTTLE 1.0 ACK-lost →
+newer THROTTLE 0 ACKed → stale row due again → SUPERSEDED, attempts
+stays 1, never re-sent) + event-rows-never-superseded +
+different-verb-not-superseded. All 4 suites pass (parser 25, chaos,
+dispatcher 11, session). Deployed 2026-12-20; live end-to-end
+reproduction with the chaos flag pending (needs a flying/ready vessel).

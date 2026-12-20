@@ -75,7 +75,10 @@ connect.
 
 ```text
 PENDING ──(dispatcher, attempts++)──► SENT ──(ACK)──► ACKED
-   ▲                                   │
+   │                                   │
+   ├──► SUPERSEDED (stale state row: a newer same-verb row is
+   │     already ACKed — latest-wins, never sent)
+   │                                   │
    └──────── (ACK timeout 5 s / NAK / bridge stale > 10 s,
               backoff 1s,2s,4s… cap 30 s; max 5 attempts ──► FAILED)
 ```
@@ -85,6 +88,14 @@ PENDING ──(dispatcher, attempts++)──► SENT ──(ACK)──► ACKED
 - The bridge types each `(short_id, attempts)` incarnation once; a
   redelivery increments `attempts`, so it is typed again — the executor
   dedups event verbs, state verbs re-apply harmlessly.
+- **Latest-wins for state commands** (field bug fix 2026-12-20): before
+  a state-class row is marked SENT (first delivery *or* redelivery), the
+  dispatcher checks for a newer row with the same verb already ACKed; if
+  one exists the old row is marked `SUPERSEDED` (terminal, never typed)
+  and a `superseded` event is broadcast. This closes the hole where a
+  redelivered stale `THROTTLE`/`GUIDE` could overwrite a newer command
+  that had already taken effect. Event rows (STAGE/ABORT) are never
+  superseded. Incident record: [validation.md](validation.md) §6.
 
 ## Boot / reset
 

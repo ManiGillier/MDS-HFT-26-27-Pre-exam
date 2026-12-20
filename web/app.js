@@ -214,6 +214,9 @@ function handleCommandEvent(msg) {
         case "recovered":
             logConsole(`${c.verb} ${sid} → recovered to PENDING (bridge loss)`, "log-retry");
             break;
+        case "superseded":
+            logConsole(`${c.verb} ${sid} → SUPERSEDED (newer ${c.verb} already ACKed — stale redelivery skipped)`, "log-retry");
+            break;
     }
     refreshOutbox();
 }

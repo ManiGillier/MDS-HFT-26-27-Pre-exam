@@ -231,6 +231,41 @@ def cmd_mark_sent(row_id: str) -> dict:
             return _row_to_dict(cur.fetchone())
 
 
+def cmd_newer_acked_same_verb(row: dict) -> str | None:
+    """short_id of a NEWER ACKed row with the same verb, or None.
+
+    Latest-wins coalescing for state commands: a stale (re)delivery must
+    never overwrite a newer command that already took effect. Field bug
+    2026-12-20: a redelivered THROTTLE 1.0 (ACK lost) was re-typed after
+    a newer THROTTLE 0 had been ACKed, forcing the throttle back to 100%
+    mid-ascent. Comparison by created_at (id is a UUID, not ordered).
+    """
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT short_id FROM commands WHERE verb = %s "
+                "AND status = 'ACKED' AND created_at > %s "
+                "ORDER BY created_at DESC LIMIT 1",
+                (row["verb"], row["created_at"]),
+            )
+            r = cur.fetchone()
+            return r["short_id"] if r else None
+
+
+def cmd_supersede(row_id: str, by_short_id: str) -> dict | None:
+    """Mark a PENDING state row SUPERSEDED (never sent). Returns the row."""
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"UPDATE commands SET status = 'SUPERSEDED', last_error = %s, "
+                f"updated_at = now() WHERE id = %s AND status = 'PENDING' "
+                f"RETURNING {_CMD_COLS}",
+                (f"superseded by newer {by_short_id}", row_id),
+            )
+            r = cur.fetchone()
+            return _row_to_dict(r) if r else None
+
+
 def cmd_check_timeouts(ack_timeout_s: float, max_attempts: int,
                        backoff_cap_s: float) -> list[tuple[dict, str]]:
     """Find SENT rows past the ACK timeout and transition them.
@@ -355,4 +390,5 @@ def cmd_stats() -> dict:
                 "sent": counts.get("SENT", 0),
                 "acked": counts.get("ACKED", 0),
                 "failed": counts.get("FAILED", 0),
+                "superseded": counts.get("SUPERSEDED", 0),
             }

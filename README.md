@@ -244,6 +244,14 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
   keeps a 32-entry cmdId dedup list; a redelivered id is not re-executed
   and gets `ACK <id> DUP`. State verbs (GUIDE/THROTTLE) are idempotent
   by nature (re-applying the same lock is harmless).
+- **Latest-wins for state commands** (bug fix 2026-12-20, found in live
+  flight): a stale state row is never (re)sent when a **newer row of the
+  same channel** (same verb) is already ACKed — it is marked
+  `SUPERSEDED` instead. Without this, a lost ACK on an old `THROTTLE 1.0`
+  let the zombie redelivery overwrite a newer ACKed `THROTTLE 0`
+  mid-ascent (full incident record: [docs/validation.md](docs/validation.md)
+  §6). Event verbs are never superseded — each staging is a distinct
+  effect, deduped by the executor.
 - **Offline queueing**: while the bridge or game link is down, rows
   stay PENDING and flush in order when the link returns.
 - **Canonical crash scenario** (the reason for the pattern): the
@@ -261,7 +269,9 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
 
 **Guarantee statement:** at-least-once delivery; exactly-once *effect*
 for event commands via executor-side dedup; state commands idempotent by
-nature; no command lost across any single-component crash.
+nature **and latest-wins** (a stale redelivery never overwrites a newer
+ACKed command of the same channel — rows are marked `SUPERSEDED`);
+no command lost across any single-component crash.
 
 ## 9. Protocol reference
 

@@ -688,3 +688,4 @@ value {
 .status-SENT { color: var(--accent); }
 .status-ACKED { color: var(--accent-green); }
 .status-FAILED { color: var(--accent-red); }
+.status-SUPERSEDED { color: var(--accent-yellow, #d7ba7d); }

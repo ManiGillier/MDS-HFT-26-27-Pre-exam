@@ -53,6 +53,7 @@ class Dispatcher:
             "deduped_at_executor": 0,
             "naks": 0,
             "commands_failed": 0,
+            "superseded": 0,
         }
 
     # ---- bridge heartbeat ----
@@ -102,15 +103,32 @@ class Dispatcher:
                             row["short_id"], row["attempts"])
             events.append({"event": event, "command": row})
 
-        # Dispatch pass: one row in SENT at a time.
+        # Dispatch pass: one row in SENT at a time. State commands are
+        # latest-wins: a stale (re)delivery is never sent when a newer
+        # same-verb row is already ACKed — the old row is marked
+        # SUPERSEDED instead (field bug 2026-12-20: a redelivered
+        # THROTTLE 1.0 overwrote a newer ACKed THROTTLE 0 mid-ascent).
+        # Event rows (STAGE/ABORT) are never superseded: each is a
+        # distinct effect and the executor dedups them by cmdId.
         if not self.store.cmd_sent_rows():
-            due = self.store.cmd_due_pending(limit=1)
-            if due:
-                row = self.store.cmd_mark_sent(due[0]["id"])
+            for cand in self.store.cmd_due_pending(limit=8):
+                if cand.get("cmd_class") == "state":
+                    newer = self.store.cmd_newer_acked_same_verb(cand)
+                    if newer:
+                        row = self.store.cmd_supersede(cand["id"], newer)
+                        if row:
+                            self.counters["superseded"] += 1
+                            log.info(
+                                "Superseding stale %s %s (newer %s already ACKed)",
+                                row["verb"], row["short_id"], newer)
+                            events.append({"event": "superseded", "command": row})
+                        continue
+                row = self.store.cmd_mark_sent(cand["id"])
                 self.counters["commands_sent"] += 1
                 log.info("Dispatching %s %s (attempt %d)",
                          row["verb"], row["short_id"], row["attempts"])
                 events.append({"event": "sent", "command": row})
+                break
 
         return events
 

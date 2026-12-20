@@ -27,6 +27,9 @@ CREATE TABLE IF NOT EXISTS meta (
 -- Status machine: PENDING -> SENT -> ACKED
 --                 SENT -> PENDING (ACK timeout / NAK / bridge loss, with backoff)
 --                 SENT -> FAILED (max attempts exhausted)
+--                 PENDING -> SUPERSEDED (stale state command: a newer
+--                   same-verb row is already ACKed — latest-wins
+--                   coalescing, field bug fix 2026-12-20)
 CREATE TABLE IF NOT EXISTS commands (
     id             UUID PRIMARY KEY,
     short_id       TEXT NOT NULL UNIQUE,        -- 8-hex cmdId typed into the terminal
@@ -34,7 +37,7 @@ CREATE TABLE IF NOT EXISTS commands (
     payload        JSONB NOT NULL,              -- e.g. {"target": "HEADING", "heading": 90, "pitch": 80}
     cmd_class      TEXT NOT NULL,               -- 'state' | 'event'
     status         TEXT NOT NULL DEFAULT 'PENDING'
-                   CHECK (status IN ('PENDING','SENT','ACKED','FAILED')),
+                   CHECK (status IN ('PENDING','SENT','ACKED','FAILED','SUPERSEDED')),
     attempts       INT  NOT NULL DEFAULT 0,
     created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
