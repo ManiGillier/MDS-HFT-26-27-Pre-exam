@@ -119,6 +119,7 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
 | Live E2E of dial auto-send → ACK → `steering:"HEADING"` | PENDING — vessel splashed (T+183 s) before flight test; bridge is retrying, ready when a ship is loaded |
 | Visual check of prograde/retrograde marker positions + roll sign vs stock navball | PENDING — needs in-flight comparison |
 | `GUIDE KILL` changed to `UNLOCK STEERING.` (was `LOCK STEERING TO "kill"`) so manual control returns; mode → `NONE` | DEPLOYED to archive (`Ships/Script/executor.ks`), takes effect on next CPU boot — in-game ACK + unlock behavior PENDING |
+| `ABORT` now triggers KSP's own abort action group (`ABORT ON.` = in-game Abort button/Backspace), sets throttle lever → 0 (`PILOTMAINTHROTTLE`, persists after power-off), ACKs, then `SHUTDOWN` ~1 s later from the main loop — computer powers off, all locks die with the program | DEPLOYED to archive; in-game validation PENDING (no vessel loaded). Caveat: the abort action group has **no auto-assigned actions** — the ship must have abort actions configured in the editor (e.g. escape tower decoupler) for `ABORT ON.` to do anything visible |
 
 ## 5. Known limitations (honest list)
 
@@ -128,8 +129,9 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
 - At high time warp the executor's frame rate (and thus input read
   rate) drops; commands should be sent at low warp.
 - The executor's steering/throttle locks override manual stick input
-  while active; break the script (Ctrl-C) or send `GUIDE KILL` +
-  `THROTTLE 0` to release control.
+  while active; break the script (Ctrl-C), send `GUIDE KILL` +
+  `THROTTLE 0`, or hit `ABORT` (powers the computer off, locks die
+  with it) to release control.
 - Roll sign convention assumed positive = right wing down; verified
   only at pad state (roll=0) so far — confirm in flight.
 - Single vessel, single CPU (plan decision; a two-CPU split was

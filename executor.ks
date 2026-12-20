@@ -31,6 +31,7 @@ SET tMissionStart TO TIME:SECONDS.
 SET tLine TO "".
 SET tDedup TO LIST().
 SET tSteerMode TO "NONE".
+SET tShutdownPending TO FALSE.
 
 // --- helpers ---
 
@@ -167,15 +168,19 @@ FUNCTION handleLine {
             PRINT "ACK " + tCmdId.
         }
     } ELSE IF tVerb = "ABORT" {
-        // Event verb: dedup. Cut throttle and kill rotation.
+        // Event verb: dedup. Full panic button: trigger KSP's own
+        // abort action group (the Abort button / Backspace key),
+        // move the throttle lever to 0 (persists after power-off),
+        // ACK, then power the computer off from the main loop.
+        // All steering/throttle locks die with the program.
         IF dedupSeen(tCmdId) {
             PRINT "ACK " + tCmdId + " DUP".
         } ELSE {
             dedupAdd(tCmdId).
-            LOCK THROTTLE TO 0.
-            LOCK STEERING TO "kill".
-            SET tSteerMode TO "KILL".
+            ABORT ON.
+            SET SHIP:CONTROL:PILOTMAINTHROTTLE TO 0.
             PRINT "ACK " + tCmdId.
+            SET tShutdownPending TO TRUE.
         }
     } ELSE IF tVerb = "GUIDE" {
         // State verb: naturally idempotent, no dedup needed.
@@ -368,6 +373,12 @@ UNTIL FALSE {
         IF tCh = TERMINAL:INPUT:ENTER {
             handleLine(tLine).
             SET tLine TO "".
+            IF tShutdownPending {
+                // Give the ACK a moment to reach the telnet stream,
+                // then power the computer off (all locks die with it).
+                WAIT 1.
+                SHUTDOWN.
+            }
         } ELSE IF tCh = TERMINAL:INPUT:BACKSPACE {
             IF tLine:LENGTH > 0 {
                 SET tLine TO tLine:SUBSTRING(0, tLine:LENGTH - 1).

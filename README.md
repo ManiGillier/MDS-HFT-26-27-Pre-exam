@@ -93,6 +93,13 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
   highlighted, with a `steering: <mode>` readout. KILL releases the
   steering lock entirely (`UNLOCK STEERING` — back to manual control /
   SAS), so afterwards no button stays lit and the readout shows `NONE`.
+- **ABORT** is a full panic button: it triggers KSP's own abort action
+  group (`ABORT ON.` — the in-game Abort button / Backspace; configure
+  abort actions on the ship in the editor, e.g. escape tower), moves
+  the throttle lever to 0 (persists after power-off), ACKs, then powers
+  the kOS computer off (`SHUTDOWN`) — all steering/throttle locks die
+  with the program. Telemetry stops (link shows DOWN); reboot the CPU
+  to restart the executor via boot.ks.
 - **Three attitude dials** (heading / pitch / roll) are drag-to-set;
   400 ms after the last change they auto-send
   `GUIDE HEADING <h> <p> <r>` (no SET button). Heading dial is a compass

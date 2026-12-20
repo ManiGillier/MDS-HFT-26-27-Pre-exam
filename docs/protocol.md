@@ -34,7 +34,7 @@ them via `TERMINAL:INPUT` (buffered, non-blocking `HASCHAR`/`GETCHAR`).
 | Order line | Executor action | Class |
 |---|---|---|
 | `STAGE <id>` | `STAGE.` | event — dedup by id |
-| `ABORT <id>` | `LOCK THROTTLE TO 0.` + `LOCK STEERING TO "kill".` | event — dedup by id |
+| `ABORT <id>` | `ABORT ON.` (KSP's own abort action group — the Abort button / Backspace) + throttle lever → 0 (`SHIP:CONTROL:PILOTMAINTHROTTLE`, persists after power-off) + ACK, then `SHUTDOWN` from the main loop ~1 s later — the computer powers off and all steering/throttle locks die with the program | event — dedup by id |
 | `GUIDE <id> PROGRADE` | `LOCK STEERING TO PROGRADE.` | state |
 | `GUIDE <id> RETROGRADE` | `LOCK STEERING TO RETROGRADE.` | state |
 | `GUIDE <id> UP` | `LOCK STEERING TO UP.` | state |
