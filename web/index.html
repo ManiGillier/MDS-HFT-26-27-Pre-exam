@@ -37,9 +37,9 @@
             <div id="ball-stack">
                 <canvas id="navball"></canvas>
                 <canvas id="ribbon-hdg"></canvas>
-            <!-- PiP insets anchored to the BALL itself (lower corners,
-                 symmetric about the ball center at any window size).
-                 Ground track (lower-left): -->
+            </div>
+            <!-- PiP insets pinned to the ball-cell sides (left/right),
+                 outside the ball, bottom-aligned. Ground track (left): -->
             <div id="pip-ground" class="pip">
                 <canvas id="plot-ground"></canvas>
                 <div class="pip-label">GRND <span id="t-lat">---</span> <span id="t-lon">---</span></div>
@@ -68,7 +68,6 @@
                         </div>
                     </div>
                 </div>
-            </div>
             </div>
         </div>
 

@@ -231,7 +231,6 @@ value {
 }
 
 #ball-stack {
-    position: relative; /* PiP insets anchor to the ball, not the cell */
     height: 100%;
     aspect-ratio: 1 / 1.16;
     max-width: 100%;
@@ -252,17 +251,15 @@ value {
     flex-shrink: 0;
 }
 
-/* PiP insets — anchored to the ball-stack (the navball itself).
-   Wide windows: the panels sit entirely OUTSIDE the ball, hugging its
-   left/right sides, bottom-aligned just above the heading ribbon,
-   symmetric about the ball center (which stays centered in the cell).
-   Narrow windows (media query below): not enough room beside the ball
-   inside the cell, so they fall back to overlapping the ball's lower
-   corners. */
+/* PiP insets — pinned to the ball-cell SIDES (left/right edges),
+   outside the centered ball, bottom-aligned near the cell bottom
+   (below the heading-ribbon level, which only spans the ball's width).
+   On narrow windows the ball fills the cell width, so the cell edges
+   coincide with the ball's lower corners and the media query below
+   lifts the panels above the ribbon. */
 .pip {
     position: absolute;
-    bottom: 6px; /* outside placement: free to descend below the ribbon
-                    level (the ribbon only spans the ball's width) */
+    bottom: 6px; /* free to descend below the ribbon level */
     overflow: hidden; /* safety: never spill outside the ball-cell */
     background: rgba(13, 17, 23, 0.92);
     border: 1px solid var(--border);
@@ -274,8 +271,8 @@ value {
 }
 
 #pip-ground {
-    left: auto;
-    right: calc(100% + 8px); /* entirely left of the ball */
+    left: 6px;
+    right: auto;
     width: 196px;
 }
 
@@ -285,8 +282,8 @@ value {
 }
 
 #pip-ascent {
-    left: calc(100% + 8px); /* entirely right of the ball */
-    right: auto;
+    right: 6px;
+    left: auto;
     width: 340px;
     /* Definite height capped to the ball-cell: on short windows the
        panel shrinks instead of sticking out above the cell top.
@@ -298,13 +295,11 @@ value {
 }
 
 @media (max-width: 1500px) {
-    /* Not enough room beside the ball: overlap its lower corners,
-       kept above the heading ribbon (bottom: 46px) with the matching
-       height cap. */
-    #pip-ground { right: auto; left: 6px; bottom: 46px; }
+    /* Narrow window: the ball fills the cell width, so the cell-edge
+       panels would cover the heading ribbon — lift them above it
+       (bottom: 46px) with the matching height cap. */
+    #pip-ground { bottom: 46px; }
     #pip-ascent {
-        left: auto;
-        right: 6px;
         bottom: 46px;
         height: min(400px, calc(100% - 54px));
     }
