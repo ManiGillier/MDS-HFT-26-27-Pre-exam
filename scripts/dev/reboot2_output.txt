@@ -1,0 +1,14 @@
+=== MENU ===
+Connected to the kOS Terminal Server.
+Terminal: type = INITIAL_UNSET, size = 80x24
+________________________________________________________________________________
+              Menu GUI   Other                                    
+              Pick Open Telnets  Vessel Name (CPU tagname)        
+              ---- ---- -------  -------------------------------- 
+               [1]   no    1
+=== ATTACH 1 ===
+xidizer_max":0,"solid_fuel":0,"solid_fuel[53;1H_max":0,"g_force":0,"pitch":90,"heading":0,"roll":0,"steering":"NONE","cmd_h":0,"cmd_p":0,"cmd_r":0,"ta":180,"prog_x":1,"prog_y":-0.007,"prog_z":-0.001,"surf_x":0,"surf_y":0,"surf_z":0,"axes":[[-0.497[54;1H,-0.007,0.868],[0.002,-1,-0.007],[0.868,-0.002,0.497]],"ref":[[0.001,1,0.001],[-0.498,0,0.867],[0.867,-0.002,0.498]],"has_atm":"True"} >>>[55;1H
+=== IAC IP (break executor) ===
+[S[54;1HProgram aborted.[55;1H
+=== TYPE REBOOT. ===
+xidizer_max":0,"solid_fuel":0,"solid_fuel_m[17;1Hax":0,"g_force":0,"pitch":90,"heading":0,"roll":0,"steering":"NONE","cmd_h":0,"cmd_p":0,"cmd_r":0,"ta":180,"prog_x":1,"prog_y":-0.007,"prog_z":-0.001,"surf_x":0,"surf_y":0,"surf_z":0,"axes":[[-0.497,-[18;1H0.007,0.868],[0.002,-1,-0.007],[0.868,-0.002,0.497]],"ref":[[0.001,1,0.001],[-0.498,0,0.867],[0.867,-0.002,0.498]],"has_atm":"True"} >>>[19;1H

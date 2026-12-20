@@ -1,0 +1,6 @@
+FRAME: <<< {"ut":4774898.1,"boot":4774898,"met":0,"alt_asl":42311.8,"alt_agl":42311.8,"vel_orbit":2030.3,"vel_surface":1877.7,"vel_vert":-1131.4,"apo":219264,"peri":-391817,"incl":0.2,"ecc":0.5948,"lat":0.1427,"lon":169.9631,"throttle":0,"stage":0,"status":"FLYING","mass":1.38,"thrust":0,"q":0.0124,"dv_total":0,"dv_stage":0,"dv_total_vac":0,"fuel":0,"fuel_max":0,"oxidizer":0,"oxidizer_max":0,"solid_fuel":0,"solid_fuel_max":0,"g_force":0,"pitch":36.3,"heading":90.1,"roll":-0.1,"steering":"NONE","ta":215.7,"prog_x":0,"prog_y":0.042,"prog_z":-0.999,"has_atm":"True"} >>>
+FRAME: <<< {"ut":4774899.1,"boot":4774898,"met":1,"alt_asl":41156.3,"alt_agl":41156.3,"vel_orbit":2032.5,"vel_surface":1880.3,"vel_vert":-1134,"apo":218262,"peri":-392398,"incl":0.2,"ecc":0.5953,"lat":0.1431,"lon":170.0996,"throttle":1,"stage":0,"status":"FLYING","mass":1.38,"thrust":0,"q":0.0147,"dv_total":0,"dv_stage":0,"dv_total_vac":0,"fuel":0,"fuel_max":0,"oxidizer":0,"oxidizer_max":0,"solid_fuel":0,"solid_fuel_max":0,"g_force":0,"pitch":38.4,"heading":90.2,"roll":-0.1,"steering":"NONE","ta":215.7,"prog_x":0,"prog_y":0.077,"prog_z":-0.997,"has_atm":"True"}>>>
+steering fragments: ['steering":"PROGRADE"']
+statuses: ['FLYING', 'SUB_ORBITAL']
+pitches: ['36.3', '38.4', '37.9', '37.5', '37.3', '37.2', '37.2', '37.2']
+headings: ['90.1', '90.2', '90.2', '90.1', '90.2', '90.2', '90.1', '90.2']

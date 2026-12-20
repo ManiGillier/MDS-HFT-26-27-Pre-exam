@@ -12,11 +12,11 @@ stream, forwards telemetry, and types commands; a FastAPI backend runs
 a durable outbox with idempotent delivery (Pattern A); a vanilla JS
 dashboard renders everything live.
 
-**Current milestone: 2 — telemetry + durable outbox + idempotent
-command delivery (STAGE / ABORT / GUIDE / THROTTLE), validated
-end-to-end with the real game.** Chaos mode is milestone 3.
-
-## One command
+**Status (2026-12-20):** milestones 1–2 done and validated in-game
+(KSP 1.12.5 build 03190 + kOS v1.6.0.1); milestone 3 chaos mode
+implemented, recorded demo pending; milestone 4 manual-guidance PFD
+implemented, in-flight validation pending; phase 3 (server-side
+guidance) not reached — see [Possible extensions](#16-possible-extensions).
 
 ```bash
 docker compose up --build
@@ -24,7 +24,39 @@ docker compose up --build
 
 Then open **http://localhost:8080** for the dashboard.
 
-## Architecture
+## 2. What the system demonstrates, and why
+
+KMC implements the course's **Pattern A — durable outbox + at-least-once
+delivery + idempotent consumer** — against a genuinely unreliable
+channel: the kOS telnet server, which is a *human terminal*, not an API.
+
+- **Durable outbox.** Every command is first inserted as a `PENDING` row
+  in PostgreSQL. Nothing is sent before it is durably stored, so a crash
+  of any component never loses a command.
+- **At-least-once delivery.** A dispatcher retries with exponential
+  backoff until the executor ACKs; rows stuck in `SENT` return to
+  `PENDING` on restart. A command may therefore be *delivered* more than
+  once (lost ACK, bridge crash, timeout).
+- **Idempotent consumer → exactly-once effects.** The executor keeps a
+  dedup list of executed command ids: a redelivered `STAGE`/`ABORT` is
+  recognized, answered `ACK <id> DUP`, and **not re-executed**. State
+  commands (`GUIDE`/`THROTTLE`) are idempotent by nature — re-applying
+  the same lock is harmless. The result: **exactly-once *effects***
+  over a channel that only guarantees at-least-once *delivery*.
+
+**Why it matters.** On this channel an ACK can be lost after the rocket
+has already staged; a naive "send once" design loses commands, a naive
+"retry blindly" design double-stages the rocket. The outbox + dedup
+combination is what makes remote staging safe — and the chaos panel
+(§7, E3) lets you watch the mechanism fail and recover live.
+
+On top of the pattern, the system demonstrates **manual guidance from
+the UI through the same mechanism** (phase 2): heading/pitch/roll dials,
+prograde/retrograde/up holds, throttle — each an `ACKED` outbox row.
+Phase 3 (server-side guidance along a UI-drawn curve) is documented as
+a stretch extension, not reached.
+
+## 3. Architecture
 
 ```text
         user's PC                                    containers (Docker)
@@ -33,7 +65,7 @@ Then open **http://localhost:8080** for the dashboard.
  │  vessel kOS CPU          │◄──────┤    static files + /api proxy             │
  │  executor.ks             │       │        │                                 │
  │  - prints <<< {json} >>> │       │        ▼  HTTP/WS                        │
- │    at ~1 Hz              │       │  core-api (:8000) ──► PostgreSQL (:5432) │
+ │    at ~1 Hz              │       │  core-api (:8000) ──► PostgreSQL         │
  │                          │       │   - telemetry ingestion                  │
  │                          │       │   - WebSocket broadcast                  │
  └──────────▲───────────────┘       │        ▲                                 │
@@ -46,6 +78,10 @@ Then open **http://localhost:8080** for the dashboard.
                                      └──────────────────────────────────────────┘
 ```
 
+**The game runs outside Docker**, on the user's PC. The containers reach
+the kOS telnet server as `host.docker.internal:5410` (Docker Desktop;
+on Linux add `extra_hosts: host.docker.internal:host-gateway`).
+
 | Service | Technology | Port | Responsibility |
 |---|---|---|---|
 | `executor.ks` + `boot.ks` | Kerboscript | — | Telemetry JSON at ~1 Hz + order execution via `TERMINAL:INPUT` (ACK/NAK, dedup); auto-starts on CPU boot |
@@ -54,7 +90,134 @@ Then open **http://localhost:8080** for the dashboard.
 | `db` | PostgreSQL 16 | internal | Telemetry time series + command outbox + meta (boot id) |
 | `web` | Python 3.13 (stdlib) + vanilla JS | 8080 | Static dashboard + /api reverse proxy |
 
-## Command path (Pattern A — durable outbox + idempotent delivery)
+- **Telemetry path:** executor prints `<<< {json} >>>` once per second →
+  bridge strips VT100 escapes, extracts sentinel frames → `POST
+  /api/telemetry` → session-break detection → Postgres + WebSocket
+  broadcast → dashboard.
+- **Command path:** UI → `POST /api/commands` → outbox row `PENDING` →
+  dispatcher → bridge poll pickup → typed into the kOS terminal →
+  executor applies + prints `ACK <id>` → bridge reports → row `ACKED`.
+  Full state machine in [section 8](#8-failure-and-recovery-explained).
+
+**Ports that must be open:** game side `127.0.0.1:5410` (loopback only);
+frontend `8080` (browser); `8000` core-api (published for debugging);
+Postgres `5432` **internal Docker network only**. Details, telnet
+attach/framing and session management: [docs/architecture.md](docs/architecture.md).
+
+## 4. Technology stack
+
+| Layer | Technology | What it adds |
+|---|---|---|
+| Game side | kOS v1.6.0.1 (Kerboscript) on KSP 1.12.5 | Native telnet server + in-game scripting; no extra mods |
+| Bridge | Python 3.13, **stdlib only** (own ~150-line telnet client — Python 3.13 removed `telnetlib`) | Zero-dependency telnet parsing/typing service |
+| Core API | Python 3.13, FastAPI + psycopg | REST + WebSocket, outbox state machine, Postgres access |
+| Database | PostgreSQL 16 (alpine) | Durable outbox + telemetry time series |
+| Frontend | Vanilla JS + canvas, served by a Python stdlib server | Single-origin dashboard, no build step, works offline |
+| Orchestration | Docker Compose (4 containers) | One-command start |
+
+**Explicit decisions:** **no kRPC** — it would be an easier, more
+reliable telemetry source, but the course is about patterns over
+*unreliable* channels, and kOS's native telnet is exactly that (plus one
+less mod dependency). **No stock SAS** — guidance uses kOS
+`LOCK STEERING` so that every guidance action flows through the command
+path being demonstrated instead of bypassing it.
+
+## 5. Build, run, test
+
+**Prerequisites**
+
+- Docker Desktop (Windows/Mac) or Docker Engine (Linux)
+- For live game data: **KSP 1.12.5 (build 03190) + kOS v1.6.0.1**, with
+  telnet enabled and "Simulate in Background" ON
+- `executor.ks` and `boot.ks` copied into
+  `…/Kerbal Space Program/Ships/Script/` (the kOS archive), and `boot.ks`
+  set as the CPU's boot filename so the executor auto-starts on CPU boot
+
+**Run**
+
+```bash
+docker compose up --build     # one command; dashboard on :8080
+```
+
+**Verify**
+
+```bash
+curl http://localhost:8000/api/health    # {"status":"ok", ...}
+curl http://localhost:8080/api/stats     # game_connected, counters
+python scripts/telnet-probe.py           # standalone telnet probe (game side)
+```
+
+**Fresh-start behavior (no game):** the stack starts fine without KSP —
+the bridge retries the telnet connection with backoff (1–30 s), the
+dashboard shows "waiting for vessel", and commands enqueued meanwhile
+stay `PENDING` in the outbox until the game appears (§7, E2).
+
+**Stop:** `docker compose down` (the Postgres volume keeps all data;
+`docker compose down -v` also wipes it).
+
+**Tests** (host Python 3.11+, zero dependencies — each file is its own
+runner; all passing 2026-12-20):
+
+```bash
+python bridge/tests/test_parser.py      # 25 parser tests (escapes, framing, ACK/NAK)
+python bridge/tests/test_chaos.py       # chaos-flag propagation bridge ↔ core-api
+python core-api/test_dispatcher.py      # outbox state-machine scenarios (fake store)
+python core-api/test_session.py         # session-break detection (boot change, rewind)
+```
+
+**In-game validation:** step-by-step checklist and results in
+[docs/validation.md](docs/validation.md) (telnet transport, telemetry
+suffixes, 11/11 command tests, abort sequence, boot/reset behavior).
+
+## 6. Configuration
+
+All services are configured by environment variables in
+[`compose.yaml`](compose.yaml); defaults live in the code.
+
+| Variable | Service | Default | Meaning |
+|---|---|---|---|
+| `KOS_HOST` | bridge | `host.docker.internal` | kOS telnet host (game on the host) |
+| `KOS_PORT` | bridge | `5410` | kOS telnet port |
+| `CPU_INDEX` | bridge | `1` | CPU number selected in the kOS attach menu |
+| `EXECUTOR_SCRIPT` | bridge | `executor` | script name the bridge expects to run |
+| `CORE_API_URL` | bridge, web | `http://core-api:8000` | core-api base URL |
+| `POLL_INTERVAL` | bridge | `0.3` s | outbox poll / heartbeat period |
+| `TYPE_CHAR_DELAY` | bridge | `0.02` s | delay between typed characters |
+| `TELEM_FRESHNESS` | bridge | `5.0` s | telemetry age before the executor is considered down |
+| `RECONNECT_MIN` / `RECONNECT_MAX` | bridge | `1` / `30` s | telnet reconnect backoff range |
+| `LOG_LEVEL` | bridge | `INFO` | log verbosity |
+| `DATABASE_URL` | core-api | `postgresql://postgres:kmc@db:5432/kmc` | Postgres DSN |
+| `ACK_TIMEOUT` | core-api | `5.0` s | wait for executor ACK before retrying |
+| `PORT` | web | `80` (published as `8080`) | web listen port |
+
+**Chaos flags** (milestone 3 demo instrument) are *runtime* state, not
+env vars: `POST /api/chaos` with `drop_next_ack`, `drop_next_command`,
+`drop_ack_prob` (0..1) — armed from the UI chaos panel. In-memory in
+core-api, default **off**, cleared on core-api restart.
+
+## 7. Demonstration
+
+Numbered experiments with goal/steps/expected output/time estimates and
+real captures: **[docs/demo.md](docs/demo.md)**. Summary:
+
+| # | Experiment | Time | Status |
+|---|---|---|---|
+| E1 | Live telemetry end-to-end | 2 min | verified live; screenshot *capture pending* |
+| E2 | Commands queued while game closed flush on start | 5 min | mechanism verified; scripted run *capture pending* — `scripts/demo-queue-offline.sh` |
+| E3 | **Drop-ACK → redelivery → executor dedup → exactly one effect** (centerpiece) | 3 min | mechanism verified (real `ACK DUP` capture in docs/demo.md); live chaos-flag run *capture pending* — `scripts/demo-chaos-ack.sh` |
+| E4 | Link loss (stop bridge / quit game) → gap → recovery | 3 min | reconnect observed live; mid-flight capture *pending* |
+| E5 | Manual guidance: `HEADING(90, 80)`, prograde hold, throttle | 5 min | pad-validated; in-flight capture *pending* |
+| E6 | UI-drawn curve, server-side guidance (phase 3) | — | not reached — see §16 |
+
+Real captures are quoted inline in docs/demo.md and
+[docs/protocol.md](docs/protocol.md#example-session-real-captures)
+(telemetry frame, `ACK`/`NAK`/`DUP` lines, service logs, attach-menu
+noise). **Nothing is invented** — experiments not yet captured live are
+labeled *capture pending*. Recorded-demo procedure:
+[docs/demo-script.md](docs/demo-script.md); media goes to
+[`docs/media/`](docs/media/) (currently pending).
+
+## 8. Failure and recovery, explained
 
 ```text
 UI button ──► POST /api/commands ──► commands table (PENDING)
@@ -83,10 +246,248 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
   by nature (re-applying the same lock is harmless).
 - **Offline queueing**: while the bridge or game link is down, rows
   stay PENDING and flush in order when the link returns.
-- Order line format typed into the terminal: `<VERB> <cmdId> [args]`
-  (cmdId = 8 hex chars). See [docs/protocol.md](docs/protocol.md).
+- **Canonical crash scenario** (the reason for the pattern): the
+  executor stages the rocket and prints `ACK <id>`, but the bridge
+  crashes before the ACK reaches core-api. On restart the row is still
+  `SENT` → returns to `PENDING` → redelivered → the executor recognizes
+  the id, answers `ACK <id> DUP`, and does **not** stage again. One
+  effect, two deliveries — without any distributed transaction.
+- **Session breaks** (new flight vs. old data): a flight session is
+  identified by the executor's `boot` id (game UT at start). A changed
+  boot id — or a **game-clock rewind** (revert/load save) with an
+  unchanged boot id — clears old telemetry and broadcasts a reset to
+  all dashboards (`core-api/session.py`, unit-tested). Residual edge in
+  §13.
 
-### Dashboard command panel
+**Guarantee statement:** at-least-once delivery; exactly-once *effect*
+for event commands via executor-side dedup; state commands idempotent by
+nature; no command lost across any single-component crash.
+
+## 9. Protocol reference
+
+Game-side wire format (full reference + real example session:
+[docs/protocol.md](docs/protocol.md)):
+
+| Frame / order line | Meaning |
+|---|---|
+| `<<< {json} >>>` | telemetry sample, ~1 Hz (fields: Appendix A) |
+| `ACK <id>` / `ACK <id> DUP` / `NAK <id> <reason>` | order applied / duplicate not re-executed / rejected (`badverb` `badargs` `badnum` …) |
+| `STAGE <id>` · `ABORT <id>` | event commands — dedup by id |
+| `GUIDE <id> PROGRADE·RETROGRADE·SURFPROGRADE·SURFRETROGRADE·UP·KILL` | state — steering locks (surface variants track the surface velocity vector) |
+| `GUIDE <id> HEADING <h> <p> [<r>]` | state — `LOCK STEERING TO HEADING(h, p[, r])` |
+| `THROTTLE <id> <v>` | state — `LOCK THROTTLE TO v` |
+
+`id` is 8 hex chars generated by core-api. Orders are typed into the
+terminal CR-terminated at ~20 ms/char; the executor reads them via
+`TERMINAL:INPUT`. Internal HTTP endpoints (poll, ack, commands, stats,
+WS) are listed in docs/protocol.md.
+
+## 10. Project structure
+
+```text
+kmc/
+├── compose.yaml              # one-command start (4 services)
+├── executor.ks               # telemetry + command executor (runs in-game)
+├── boot.ks                   # auto-start on CPU boot (CORE:BOOTFILENAME)
+├── bridge/                   # telnet ↔ core-api
+│   ├── Dockerfile
+│   ├── telnet_client.py      # minimal telnet (IAC, XTERM, NAWS)
+│   ├── parser.py             # escape stripping + sentinel framing + ACK/NAK
+│   ├── bridge.py             # main service (telemetry fwd + command poll/type)
+│   └── tests/                # test_parser.py (25), test_chaos.py, samples/
+├── core-api/                 # FastAPI backend
+│   ├── Dockerfile
+│   ├── main.py               # REST + WebSocket + dispatcher task + chaos flags
+│   ├── db.py                 # Postgres access (telemetry + outbox + meta)
+│   ├── dispatcher.py         # outbox state machine (store-duck-typed)
+│   ├── session.py            # session-break detection (boot change + rewind)
+│   ├── test_dispatcher.py    # state-machine tests (fake store)
+│   ├── test_session.py       # session-break tests
+│   └── schema.sql            # telemetry + commands + meta tables
+├── web/                      # dashboard
+│   ├── Dockerfile
+│   ├── server.py             # static + /api proxy (stdlib)
+│   ├── index.html
+│   ├── app.js                # WebSocket client + commands + outbox
+│   ├── dashboard.js          # canvas plots + navball + profiles
+│   └── style.css
+├── scripts/                  # host-side tools
+│   ├── demo-queue-offline.sh # E2 automation (safe variant)
+│   ├── demo-chaos-ack.sh     # E3 automation (safe variant)
+│   ├── telnet-probe.py       # standalone validation probe
+│   └── dev/                  # ad-hoc dev/debug scripts from the build sessions
+└── docs/
+    ├── architecture.md       # runtime view: services, paths, telnet, ports
+    ├── protocol.md           # wire protocol + real example session
+    ├── demo.md               # experiments E1–E6 with real captures
+    ├── demo-script.md        # recorded-demo procedure (PLAN 5.6)
+    ├── validation.md         # in-game checklist + results
+    └── media/                # demo recording + screenshots (capture pending)
+```
+
+## 11. Images and registry
+
+| Image | Build context | Base image | Notes |
+|---|---|---|---|
+| `kmc/bridge:0.1.0` | `./bridge` | `python:3.13-slim` | stdlib only |
+| `kmc/core-api:0.1.0` | `./core-api` | `python:3.13-slim` | deps pinned in `requirements.txt` (fastapi 0.115.6, psycopg 3.2.3, …) |
+| `kmc/web:0.1.0` | `./web` | `python:3.13-slim` | stdlib only |
+| `postgres:16-alpine` | — | official | pinned major.minor |
+
+- **No `latest` anywhere**; every image is version-pinned, and
+  `compose.yaml` keeps `image:` next to `build:` so the same file works
+  unchanged for a registry push.
+- **Registry: none for now** — images are local only (the project is
+  submitted with local git commits, no remote). To publish later:
+  `docker tag kmc/bridge:0.1.0 <registry>/kmc-bridge:0.1.0 && docker push
+  <registry>/kmc-bridge:0.1.0` (same for core-api/web); no compose change
+  needed beyond the image names.
+
+## 12. Troubleshooting
+
+- **Game not detected / "waiting for vessel"**: telnet not enabled in
+  kOS; "Simulate in Background" off; wrong `KOS_HOST` (Docker Desktop:
+  `host.docker.internal`; Linux: add `extra_hosts:
+  host.docker.internal:host-gateway`); wrong `CPU_INDEX` (the attach
+  menu shows `<NONE>` or another vessel's CPU); executor not running
+  (boot file not set, or a script error on the kOS terminal — read it).
+- **Telemetry stops after power-cycling a CPU**: restart the bridge
+  (`docker compose restart bridge`) if telemetry does not resume on its
+  own (known limitation, validation.md §5).
+- **Garbled lines / dropped frames**: the parser strips XTERM escapes
+  and searches for `<<< >>>` sentinels; check `docker compose logs
+  bridge` — unparsed stream lines are logged as `noise:`. Long lines
+  wrap at the terminal width; the parser treats CSI sequences as line
+  separators.
+- **Typed input seems lost when probing by hand**: raw sockets can read
+  the kOS screen but typed input silently vanishes — always use
+  `bridge/telnet_client.py` (or `scripts/telnet-probe.py`), which handles
+  IAC negotiation.
+- **Executor not ACKing**: script errored (read the kOS terminal); IPU
+  (instructions-per-update) exceeded — kOS prints a warning; or the
+  order line was typed into the wrong CPU's terminal.
+- **Port conflicts** (8080 / 8000 already used): change the published
+  ports in `compose.yaml`.
+- **Stale dashboard after a redeploy**: hard-refresh once
+  (Ctrl+Shift+R) — the web server now sends `Cache-Control: no-cache`,
+  but an old cached `app.js` can persist one last time.
+- **Time warp**: keep warp low while commanding — the executor reads
+  terminal input once per frame and prints telemetry at ~1 Hz; high warp
+  starves both.
+- **ACKs timing out repeatedly**: raise `ACK_TIMEOUT` (core-api env,
+  default 5 s) on a slow machine.
+
+## 13. Guarantees and limitations
+
+Honest list — these read as engineering boundaries, not weaknesses:
+
+- **~1 Hz telemetry with jitter**; fast events (e.g. a staging) can fall
+  between two samples. Command round-trip is typically < 1 s but is not
+  hard real-time (typing ~20 ms/char + input read once per frame + ACK
+  timeout granularity).
+- **Gravity-turn-class guidance only** — not precision aerodynamic
+  maneuvering.
+- **Single vessel / single CPU** at a time (`CPU_INDEX` selects one).
+- **Loopback-only telnet, no authentication** — the whole system is
+  trusted-local; do not expose port 5410.
+- **No stock SAS integration**; steering is kOS `LOCK STEERING` only.
+- **Time-warp restrictions** while commanding (see Troubleshooting).
+- **Dedup list is 32 entries, in-memory, per executor run**: a
+  redelivery of an id evicted from the list (more than 32 event commands
+  ago) would re-execute. Redeliveries happen within seconds in practice,
+  so the risk is theoretical — stated for completeness.
+- **Boot-id residual edge**: a game-clock rewind smaller than the 2 s
+  tolerance combined with the same rounded UT can collide undetected
+  (validation.md §5); a random/finer boot-id component would close it
+  (§16).
+- **Descent profile** starts at atmosphere entry (70 km); sub-70 km hops
+  show an ascent-only profile.
+- **ABORT powers the kOS computer off** (by design): telemetry stops
+  until the CPU is rebooted.
+- **Chaos flags are in-memory** in core-api and reset to off on restart
+  (safe default).
+
+## 14. Design decisions
+
+- **Telnet instead of kRPC.** kRPC would be easier and more reliable —
+  precisely why it would defeat the exercise. The course pattern
+  (outbox + retry + idempotent consumer) is only meaningful over a
+  channel that can actually lose ACKs; kOS's native telnet is that
+  channel, with zero extra mods.
+- **`LOCK STEERING` instead of stock SAS.** Every guidance action must
+  flow through the demonstrated command path; SAS state would bypass
+  the outbox entirely.
+- **Outbox + executor-side dedup.** Exactly-once effects without
+  distributed transactions: the dedup list lives where the effect
+  happens, so a redelivery is recognized at the last possible moment.
+- **Event vs. state command classes.** Events (STAGE/ABORT) are deduped
+  by id; state (GUIDE/THROTTLE) is idempotent by nature — re-applying a
+  lock is harmless, so state commands need no dedup list.
+- **Single executor per vessel** (telemetry + commands on one CPU): one
+  boot id, one session, simple reset semantics; the main loop
+  interleaves the 1 Hz print and input reading with verified IPU
+  headroom. A two-CPU split (dedicated telemetry CPU + command CPU) is
+  listed in §16.
+- **Pitch unclamped** (authorized deviation from PLAN 4.3's [-10, 90]
+  clamp, user request 2026-12-20, executor v0.8.3+): full manual
+  control. Heading [0, 360] and roll [-180, 180] clamps remain, matching
+  the dial ranges.
+- **Telnet-primary channel; no file fallback (yet).** The PLAN §10
+  LOG-file fallback channel (executor writes telemetry to a volume file,
+  a host collector reads it) is deferred: telnet proved reliable enough
+  in testing. Listed in §16.
+- **Boot id = rounded game UT + rewind detection** instead of a random
+  id: human-readable in logs; the residual collision edge is documented
+  (§13) and a random component is a listed extension (§16).
+
+## 15. How AI was used
+
+Most of the code, configuration, and documentation was written by an AI
+assistant (Mistral Vibe). The human chose the topic and architecture,
+made the design decisions, ran and tested every part in-game, and
+reviewed the code. See [docs/validation.md](docs/validation.md) for the
+human in-game verification record. Commits carry an AI co-author
+trailer. (Course note: per PLAN 8b.4 the author should be able to
+explain the code file by file in the exam — adjust this section to
+reflect your actual review process.)
+
+## 16. Possible extensions
+
+- **Phase 3 — the grail (stretch, not reached):** draw a pitch curve in
+  the UI; a server-side guidance law reads telemetry once per second and
+  enqueues `GUIDE <id> HEADING <azimuth> <pitch>` (state class, ABORT
+  always overrides). Advanced option: compile the curve into a *single*
+  Kerboscript lock expression uploaded once — e.g.
+  `LOCK STEERING TO HEADING(90, 90 - SHIP:ALTITUDE/1000).` — and let kOS
+  re-evaluate it at physics rate (constraints to verify: typed line
+  length, IPU).
+- **Multi-vessel support:** per-vessel CPU selection and sessions keyed
+  by boot id.
+- **LOG-file channel (PLAN §10 fallback):** executor writes telemetry to
+  a file on the vessel volume; a host-side collector reads it — removes
+  terminal-stream parsing fragility entirely.
+- **Grafana / Prometheus** metrics over the Postgres telemetry time
+  series.
+- **Two-CPU split:** one CPU running telemetry H24, one running the
+  command executor.
+- **Random/finer boot-id component** to close the rewind-collision
+  residual edge (§13).
+- **Recorded demo media** (`docs/media/`) — capture pending.
+
+## 17. Authors & licence
+
+- **Authors:** _GitHub handle only_ (fill in before submission — no
+  personal data per course rules).
+- **KMC code:** MIT.
+- **Third-party components:** kOS v1.6.0.1 — **GPLv3**
+  (KSP-KOS/KOS `LICENSE.md`), used as a mod dependency, **not
+  redistributed**; KSP 1.12.5 — proprietary, **not redistributed**;
+  FastAPI (MIT), PostgreSQL (PostgreSQL License), Python (PSF-2.0),
+  Docker (Apache-2.0). No KSLib or other kOS libraries are used.
+
+## Appendix A — Dashboard & telemetry reference
+
+### Command panel
 
 - **STAGE button alert**: when the current stage is spent (`dv_stage`
   ≤ 5 m/s) but the rocket still has delta-v (`dv_total` > 5 m/s), the
@@ -183,8 +584,6 @@ demonstrate the idempotent-delivery pattern live:
 - « Kill bridge » is an operator action (`docker compose stop bridge`),
   not a UI button — see the demo script.
 
-Recorded demo script: [docs/demo-script.md](docs/demo-script.md).
-
 ### PFD layout (single screen)
 
 The dashboard is a single-screen Primary Flight Display inspired by
@@ -236,7 +635,7 @@ after load. The first telemetry sample with real data initializes them:
 - **User input wins**: once you touch a dial or the slider, telemetry
   sync stops for that session (until the next craft reset).
 
-## Telemetry fields
+### Telemetry fields
 
 All suffixes verified against the KSP-KOS/KOS `develop` branch documentation.
 
@@ -278,73 +677,7 @@ All suffixes verified against the KSP-KOS/KOS `develop` branch documentation.
 | `boot` | `TIME:SECONDS` at script start (rounded) — unique per executor start | s |
 | `has_atm` | `SHIP:BODY:ATM:EXISTS` | bool |
 
-## Prerequisites
-
-- Docker Desktop (Windows/Mac) or Docker Engine (Linux)
-- For live game data: KSP 1 + kOS with telnet enabled and
-  "Simulate in Background" ON
-- `executor.ks` copied to the vessel's kOS volume
-
-The stack starts without the game — the bridge retries with backoff
-and the dashboard shows "waiting for vessel".
-
-## In-game validation
-
-See [docs/validation.md](docs/validation.md) for the step-by-step
-checklist. Use the standalone probe to verify the telnet connection:
-
-```bash
-python scripts/telnet-probe.py
-```
-
-## Project structure
-
-```
-kmc/
-├── compose.yaml              # one-command start
-├── executor.ks               # telemetry + command executor (runs in-game)
-├── boot.ks                   # auto-start on CPU boot (CORE:BOOTFILENAME)
-├── bridge/                   # telnet ↔ core-api
-│   ├── Dockerfile
-│   ├── telnet_client.py      # minimal telnet (IAC, XTERM, NAWS)
-│   ├── parser.py             # escape stripping + sentinel framing + ACK/NAK
-│   ├── bridge.py             # main service (telemetry fwd + command poll/type)
-│   └── tests/test_parser.py  # 25 unit tests
-├── core-api/                 # FastAPI backend
-│   ├── Dockerfile
-│   ├── main.py               # REST + WebSocket + dispatcher task
-│   ├── db.py                 # Postgres access (telemetry + outbox + meta)
-│   ├── dispatcher.py         # outbox state machine (store-duck-typed)
-│   ├── test_dispatcher.py    # 8 state-machine tests (fake store)
-│   └── schema.sql            # telemetry + commands + meta tables
-├── web/                      # dashboard
-│   ├── Dockerfile
-│   ├── server.py             # static + /api proxy
-│   ├── index.html
-│   ├── app.js                # WebSocket client + commands + outbox
-│   ├── dashboard.js          # canvas plots + navball
-│   └── style.css
-├── scripts/                  # dev/validation tools (run on host)
-│   ├── telnet-probe.py       # standalone validation probe
-│   ├── telnet_run.py         # deploy + run + type commands via telnet
-│   ├── telnet_ip_test.py     # IAC IP script-break verification
-│   ├── ws_command_test.py    # WS command-event path test
-│   └── t_parse.ks            # in-game kerboscript suffix validation
-└── docs/
-    ├── validation.md         # in-game checklist + results
-    └── protocol.md           # wire protocol reference
-```
-
-## Ports
-
-| Port | Service | Exposure |
-|---|---|---|
-| 5410 | kOS telnet (game side) | loopback only (127.0.0.1) |
-| 8000 | core-api HTTP/WS | published (localhost) |
-| 8080 | web dashboard | published (localhost) |
-| 5432 | PostgreSQL | internal Docker network only |
-
-## Roadmap
+## Appendix B — Roadmap
 
 - [x] **Milestone 1:** Telemetry dashboard (gauges, plots, orbit diagram,
       navball/artificial horizon, boot script auto-start, reset on boot)
@@ -353,21 +686,13 @@ kmc/
       end-to-end with the real game, including ACK-loss → redelivery →
       executor dedup (`ACK DUP`)
 - [~] **Milestone 3:** Chaos mode (drop ACKs, kill bridge) + recorded demo
-      — chaos panel implemented and unit-tested (see below); the
-      recorded demo itself is pending (script: [docs/demo-script.md](docs/demo-script.md))
-- [ ] **Milestone 4:** Manual guidance polish (heading/pitch dials,
-      target-vs-actual attitude) — dials, steering indicator, navball
-      markers implemented and mock-validated; in-flight validation pending
-- [ ] **Milestone 5 (stretch):** UI-drawn ascent curve, server-side guidance
-
-## How AI was used
-
-Most of the code, configuration, and documentation was written by an AI
-assistant (Mistral Vibe). The human chose the topic and architecture, made
-the design decisions, ran and tested every part in-game, and reviewed the
-code. See `docs/validation.md` for the human in-game verification record.
-
-## License
-
-MIT. kOS is used as a mod dependency (not redistributed). KSP is not
-redistributed.
+      — chaos panel implemented and unit-tested; the recorded demo itself
+      is pending (scripts: `scripts/demo-*.sh`, procedure:
+      [docs/demo-script.md](docs/demo-script.md))
+- [~] **Milestone 4:** Manual guidance polish (heading/pitch/roll dials,
+      target-vs-actual attitude, navball markers, ascent/orbital
+      profiles) — implemented and pad-validated; in-flight validation
+      pending
+- [ ] **Milestone 5 (stretch):** server-side guidance along a UI-drawn
+      curve (the ascent-curve *visualization* part is done — see
+      Appendix A; the *server-side guidance* part is phase 3, §16)

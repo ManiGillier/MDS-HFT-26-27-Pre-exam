@@ -52,7 +52,7 @@ Kerboscript pitfalls found and fixed (recorded for future edits):
 
 ## 4. Command path (milestone 2)
 
-### 4.1 Kerboscript constructs (parse test `scripts/t_parse.ks`, run in-game)
+### 4.1 Kerboscript constructs (parse test `scripts/dev/t_parse.ks`, run in-game)
 
 ```
 split_len=2  split_0=STAGE  split_1=abc123  upper=STAGE

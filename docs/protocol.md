@@ -41,7 +41,7 @@ them via `TERMINAL:INPUT` (buffered, non-blocking `HASCHAR`/`GETCHAR`).
 | `GUIDE <id> SURFRETROGRADE` | surface-frame retrograde — same with the negated velocity vector | state |
 | `GUIDE <id> UP` | `LOCK STEERING TO UP.` | state |
 | `GUIDE <id> KILL` | `UNLOCK STEERING.` — releases the steering lock entirely (manual control / SAS); steering mode → `NONE` | state |
-| `GUIDE <id> HEADING <h> <p> [<r>]` | `LOCK STEERING TO HEADING(h, p)` or `HEADING(h, p, r)` when roll present — h clamped [0,360], p clamped [-10,90], r clamped [-180,180] | state |
+| `GUIDE <id> HEADING <h> <p> [<r>]` | `LOCK STEERING TO HEADING(h, p)` or `HEADING(h, p, r)` when roll present — h clamped [0,360], **p unclamped** (full range, user-authorized deviation from PLAN 4.3's [-10,90] clamp, executor v0.8.3+), r clamped [-180,180] | state |
 | `THROTTLE <id> <v>` | `LOCK THROTTLE TO v` — v clamped [0,1] | state |
 
 Every order — including duplicates — gets an `ACK`. Event verbs keep a
@@ -113,3 +113,73 @@ PENDING ──(dispatcher, attempts++)──► SENT ──(ACK)──► ACKED
   avoid attaching test probes while the bridge is attached.
 - Negotiation: answer/filter IAC DO/DONT/WILL/WONT; dedup repeated
   negotiation pairs (kOS re-sends IAC WILL ECHO).
+
+## Example session (real captures)
+
+Every line below is a **real capture** from 2026-12-20
+(KSP 1.12.5 build 03190 + kOS v1.6.0.1), not an invented example.
+
+### Telemetry frame, captured from the live DB (21:09:24 UTC, vessel LANDED)
+
+```json
+<<< {"q": 0.0002, "ta": 180.0, "ut": 4789584.6, "apo": 1537.0, "ecc": 0.9948,
+     "lat": -0.0663, "lon": -81.5529, "met": 41.7, "boot": 4789543.0,
+     "pitch": 59.9, "roll": -171.2, "heading": 61.7, "stage": 0,
+     "status": "LANDED", "alt_asl": 1537.5, "alt_agl": 1.0,
+     "vel_surface": 6.0, "vel_orbit": 173.9, "vel_vert": -0.9,
+     "throttle": 0.0, "thrust": 0.0, "steering": "NONE",
+     "dv_stage": 0.0, "dv_total": 0.0, "g_force": 0.0,
+     "cmd_h": 0.0, "cmd_p": 0.0, "cmd_r": 0.0,
+     "prog_x": -0.611, "prog_y": -0.658, "prog_z": -0.439,
+     "surf_x": -0.595, "surf_y": 0.78, "surf_z": 0.192,
+     "ref": [[0.001, 1.0, 0.0], [-0.327, 0.0, 0.945], [0.945, -0.001, 0.327]],
+     "axes": [[0.118, -0.807, -0.579], [-0.246, 0.541, -0.804], [0.962, 0.237, -0.135]],
+     ... } >>>
+```
+
+(Field order and full field list vary slightly by executor version;
+the complete current list is in the README appendix. `ref`/`axes` are
+the 3×3 reference and face matrices used for the navball.)
+
+### Order lines and their answers (typed via telnet into the running executor)
+
+```text
+GUIDE aa000001 KILL     →  ACK aa000001
+BOGUS aa000007          →  NAK aa000007 badverb
+GUIDE aa000008          →  NAK aa000008 badargs
+THROTTLE aa000009 xyz   →  NAK aa000009 badnum
+ABORT aa00000a          →  ACK aa00000a
+ABORT aa00000a (again)  →  ACK aa00000a DUP     ← dedup: not re-executed
+```
+
+### Service logs during a real delivery (2026-12-20)
+
+```text
+bridge    18:29  Typing order: 'GUIDE ae709897 SURFRETROGRADE' (attempt 1)
+bridge    18:29  ACK: ae709897
+core-api  20:36  Dispatching GUIDE bf1658ac (attempt 1)
+core-api  20:36  ACK bf1658ac
+```
+
+### Console noise the parser ignores (real attach menu, 21:09:25 UTC)
+
+```text
+Menu GUI   Other
+Pick Open Telnets  Vessel Name (CPU tagname)
+---- ---- -------  --------------------------------
+<NONE>
+```
+
+## Validation status
+
+- **Validated against KSP 1.12.5 (build 03190) + kOS v1.6.0.1 on
+  2026-12-20.** Full checklist and results: [validation.md](validation.md).
+- Highlights: telnet transport verified (attach menu, keepalive, IAC IP
+  break); 11/11 command tests PASS (ACK / NAK reasons / DUP dedup);
+  full-stack end-to-end (UI → outbox → bridge → executor → ACK) PASS;
+  abort sequence tested in-game (KSP abort action group + throttle to 0
+  + computer shutdown); boot-script auto-start and reset-on-start
+  verified; session-break detection (boot change + clock rewind)
+  unit-tested (8 cases) and verified live.
+- Chaos-mode (milestone 3) endpoints implemented and unit-tested; the
+  live drop-ACK demo capture is still pending (see README Demonstration).

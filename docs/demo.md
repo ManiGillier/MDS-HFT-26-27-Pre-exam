@@ -1,0 +1,185 @@
+# KMC — Demonstration experiments
+
+Numbered, reproducible demo experiments (PLAN 5.6 + 8b.2 item 7).
+Each experiment lists goal, steps, expected output and a time estimate.
+**Every quoted output is a real capture** (date and source given);
+anything not yet captured live is explicitly marked *capture pending* —
+no output is invented.
+
+Tested with **KSP 1.12.5 (build 03190) + kOS v1.6.0.1**, 2026-12-20.
+Stack: `docker compose up --build`, dashboard on http://localhost:8080.
+
+Automations: `scripts/demo-queue-offline.sh` (E2), `scripts/demo-chaos-ack.sh`
+(E3). The full recorded-demo procedure (with the plan's STAGE+ABORT
+variant) is in [demo-script.md](demo-script.md).
+
+---
+
+## E1 — Live telemetry (2 min)
+
+**Goal.** Show the telemetry path: vessel → kOS terminal → bridge →
+core-api → Postgres → WebSocket → dashboard.
+
+**Steps.**
+1. Start the stack: `docker compose up --build`.
+2. Start KSP, load a vessel with a kOS CPU, boot the executor
+   (boot.ks runs it automatically if set as boot file).
+3. Open http://localhost:8080.
+
+**Expected.** Connection LED green within ~5 s; PFD fills in at ~1 Hz:
+altitude/velocity tapes, navball with prograde/retrograde markers,
+systems column (apo/peri, delta-v per stage, fuel), strip chart.
+`GET /api/stats` shows `game_connected: true` and a growing
+`samples_received` counter.
+
+**Real capture** (telemetry frame stored in Postgres, 2026-12-20
+21:09:24 UTC, vessel LANDED — full frame in
+[protocol.md](protocol.md#example-session-real-captures)):
+
+```json
+<<< {"q": 0.0002, "ut": 4789584.6, "met": 41.7, "boot": 4789543.0,
+     "status": "LANDED", "alt_asl": 1537.5, "alt_agl": 1.0,
+     "vel_surface": 6.0, "vel_orbit": 173.9, "pitch": 59.9,
+     "roll": -171.2, "heading": 61.7, "stage": 0, "throttle": 0.0,
+     "steering": "NONE", "dv_stage": 0.0, "dv_total": 0.0, ... } >>>
+```
+
+Status: **verified live** (many flights). Captioned screenshot:
+*capture pending* (see `docs/media/`).
+
+## E2 — Offline queueing: commands flush on game start (5 min)
+
+**Goal.** Show the durable outbox: commands enqueued while the game is
+closed sit in Postgres as PENDING and flush in order when the link
+returns. Nothing is lost, nothing is sent twice.
+
+**Steps.**
+1. Stack running, **game closed**.
+2. Run `./scripts/demo-queue-offline.sh` (safe variant: enqueues
+   `THROTTLE 0` + `GUIDE KILL`), or enqueue `STAGE` + `ABORT` from the
+   UI as in PLAN 5.6 step 1 (only on the pad, with abort actions
+   configured).
+3. Watch the outbox view: rows stay `PENDING`.
+4. Start KSP, load the vessel, boot the executor.
+
+**Expected.** The script prints the PENDING rows, waits for the link,
+then shows both rows flip to `ACKED` with `attempts: 1`, in order.
+Dashboard telemetry goes live at the same moment.
+
+**Real capture.** Queueing while offline and ordered flush were
+observed live during milestone-2 validation (validation.md §4.3);
+the scripted end-to-end run of this exact experiment: *capture
+pending*.
+
+## E3 — Drop-ACK → redelivery → executor dedup → exactly one effect (3 min) ★ centerpiece
+
+**Goal.** Show at-least-once delivery + idempotent consumer producing
+exactly-once *effects* over the unreliable terminal channel.
+
+**Steps.**
+1. Game running, executor booted, **not mid-burn**.
+2. Run `./scripts/demo-chaos-ack.sh` (safe variant: sends `THROTTLE 0`),
+   or arm **Drop next ACK** in the UI chaos panel and press `STAGE`
+   (PLAN 5.6 step 3, pad only).
+3. Watch the outbox row and the counters.
+
+**Expected.** Row goes `SENT` (attempt 1) → the ACK is swallowed →
+after the 5 s ACK timeout the dispatcher redelivers (attempt 2,
+backoff) → the executor recognizes the cmdId in its dedup list,
+answers `ACK <id> DUP` and does **not** re-execute → row `ACKED`.
+Counters: `redeliveries +1`, `deduped_at_executor +1`. In game, the
+effect happened **exactly once** (throttle moved to 0 once / one
+staging).
+
+**Real capture** (mechanism validated in milestone 2 by simulating ACK
+loss — validation.md §4.3, 2026-12-20):
+
+```text
+Simulated ACK loss (row reset to PENDING) → PASS — redelivery typed,
+executor returned `ACK <id> DUP`, deduped_at_executor=1, row ACKED
+— exactly one effect across two deliveries
+```
+
+Real dedup answer typed into the running executor (validation.md §4.2):
+
+```text
+ABORT aa00000a          →  ACK aa00000a
+ABORT aa00000a (again)  →  ACK aa00000a DUP
+```
+
+Status: mechanism **verified**; the live chaos-flag run of this exact
+experiment (drop_next_ack armed via `POST /api/chaos`): *capture
+pending*.
+
+## E4 — Link loss and recovery (3 min)
+
+**Goal.** Show reconnect backoff, the telemetry gap, and outbox
+recovery (PLAN 5.6 steps 4–5).
+
+**Steps.**
+1. Game running, telemetry live.
+2. `docker compose stop bridge` → dashboard LED goes red, strip chart
+   flatlines (telemetry gap), bridge polls stop.
+3. `docker compose start bridge` → the bridge re-attaches (backoff
+   1–30 s visible in `docker compose logs bridge`), telemetry resumes;
+   any row stuck in `SENT` returns to `PENDING` and is redelivered.
+4. Variant: quit the game → `game_connected: false`, UI shows the
+   vessel offline, reconnect backoff in the bridge log.
+
+**Expected.** No data loss: samples resume on the same session (same
+`boot` id); a new executor start (new `boot` id) triggers a clean
+reset instead of mixing histories.
+
+**Real capture** (game quit, 2026-12-20 21:09:25 UTC — bridge log):
+
+```text
+bridge-1 | INFO bridge: noise: 'Pick Open Telnets  Vessel Name (CPU tagname)'
+bridge-1 | INFO bridge: noise: '<NONE>'
+core-api-1 | "GET /api/bridge/poll?game_connected=false HTTP/1.1" 200 OK
+```
+
+Status: reconnect/re-attach observed live many times during
+development; the scripted mid-flight stop/start capture: *capture
+pending*.
+
+## E5 — Manual guidance from the UI, phase 2 (5 min)
+
+**Goal.** State-class commands through the same outbox: hold a
+heading/pitch, hold prograde, set throttle — each visible as an
+`ACKED` row with its ACK round-trip in the console.
+
+**Steps.**
+1. Game running (pad is fine for most of it).
+2. Set the heading dial to 90 (east) and pitch dial to 80 → auto-sends
+   `GUIDE <id> HEADING 90 80` 400 ms after the last change.
+3. Press PROGRADE (NAV mode ORBIT) → `GUIDE <id> PROGRADE`; switch NAV
+   to SURFACE → `SURFPROGRADE` (KSP-SAS-style surface frame).
+4. Move the throttle slider → `THROTTLE <id> <v>`.
+5. Press KILL → `UNLOCK STEERING`, steering readout `NONE`.
+
+**Expected.** Each action appears in the outbox as `ACKED`; the FMA
+strip shows the active steering mode; the navball heading bug and the
+prograde/retrograde markers track the selected frame; the dials
+initialize from the executor's commanded/actual state on reload.
+
+**Real capture** (guidance batch on the pad, validation.md §4.5,
+executor v0.3+): *see validation.md*; in-flight validation of the
+full PFD (navball projection, profile swap at 100 km, surface/orbital
+prograde tracking): *capture pending* — requires a recorded flight.
+
+## E6 — UI-drawn flight path, server-side guidance (phase 3, stretch)
+
+**Status: not reached.** Documented as an extension (README section
+16): draw a pitch curve in the UI, server-side guidance law enqueues
+`GUIDE HEADING` once per second, or compile the curve into a single
+Kerboscript lock expression uploaded once, e.g.
+`LOCK STEERING TO HEADING(90, 90 - SHIP:ALTITUDE/1000).`
+
+---
+
+## Recording the demo
+
+The full recording procedure (screen capture, shot list, the plan's
+STAGE+ABORT variant on the pad) is in [demo-script.md](demo-script.md).
+Media (mp4 + captioned png) goes to `docs/media/` — currently
+*capture pending*; see `docs/media/README.md`.
