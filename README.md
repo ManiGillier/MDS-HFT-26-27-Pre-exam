@@ -126,9 +126,15 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
   rotating with the ball. Older executors (no `axes`/`ref`) fall back
   to the legacy linear interior.
 - **Contextual attitude panel** next to the navball: ascent profile
-  (altitude vs time + ballistic prediction) below 100 km ASL, orbital
-  profile (orbit diagram with the vessel's real position from true
-  anomaly) at 100 km and above.
+  (altitude vs downrange + ballistic prediction) below 100 km ASL, orbital
+  profile at 100 km and above. The orbit diagram derives the ellipse
+  from apo/peri alone (no clamping): sub-orbital arcs whose periapsis
+  lies inside Kerbin are drawn KSP map-view style — full ellipse with
+  Kerbin occluding the sub-surface part, "Pe below surface" label, no
+  periapsis marker. The vessel dot sits at its true position from true
+  anomaly and always lies exactly on the ellipse; an impact trajectory
+  (periapsis deep enough that the ellipse would not close) shows an
+  "Impact trajectory" notice instead.
 
 ### PFD layout (single screen)
 

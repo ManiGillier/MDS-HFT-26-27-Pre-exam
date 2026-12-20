@@ -310,27 +310,53 @@ function drawOrbitDiagram(canvasId) {
 
     const latest = history[history.length - 1].payload;
     if (!latest || latest.apo === null || latest.apo === undefined || latest.apo < 0) {
-        drawNoData(ctx, width, height, "Sub-orbital or landed");
+        drawNoData(ctx, width, height, "No orbit (landed)");
         return;
     }
 
     const cx = width / 2;
     const cy = height / 2;
 
-    // Kerbin radius = 600,000 m. Scale orbit to fit.
-    const kerbinRadius = 600000;
-    const apo = latest.apo;
-    const peri = latest.peri;
+    // All distances below are from Kerbin's CENTER, derived from
+    // apo/peri alone (NO clamping) so the ellipse, markers and vessel
+    // position are always mutually consistent — including sub-orbital
+    // arcs whose periapsis lies inside the planet (KSP's map view draws
+    // those crossing Kerbin; we occlude the sub-surface part by drawing
+    // Kerbin on top of the ellipse). The old code clamped peri to 0
+    // while using the true eccentricity, which produced a badly
+    // mis-scaled ellipse (apo marker ~40% too far out, vessel off the
+    // ellipse) — the "wrong scale" bug.
+    const R = KERBIN_RADIUS;
+    const rA = R + latest.apo;   // center distance at apoapsis
+    const rP = R + latest.peri;  // center distance at periapsis (may be < R)
+    if (rA <= 0 || rP <= 0) {
+        drawNoData(ctx, width, height, "Impact trajectory");
+        return;
+    }
+    const smaM = (rA + rP) / 2;          // true semi-major axis (meters)
+    const ecc = (rA - rP) / (rA + rP);   // derived — consistent by construction
+    if (ecc >= 1) {
+        drawNoData(ctx, width, height, "Impact trajectory");
+        return;
+    }
 
-    // Calculate scale: fit apoapsis + some margin
-    const maxDist = kerbinRadius + Math.max(apo, peri, 0);
-    const scale = (Math.min(width, height) * 0.42) / maxDist;
+    // Scale: fit the apoapsis distance (farthest point from Kerbin's
+    // center). Kerbin always fits too, since R <= rA when apo >= 0.
+    const scale = (Math.min(width, height) * 0.42) / rA;
+    const rKerbin = R * scale;
+    const sma = smaM * scale;                       // semi-major, pixels
+    const smb = sma * Math.sqrt(Math.max(0, 1 - ecc * ecc));
+    const centerOffset = sma * ecc;                 // focus offset from ellipse center
 
-    const rKerbin = kerbinRadius * scale;
-    const rApo = (kerbinRadius + apo) * scale;
-    const rPeri = (kerbinRadius + Math.max(peri, 0)) * scale;
+    // --- orbit ellipse first, Kerbin drawn on top (occludes the
+    // sub-surface part of sub-orbital arcs, KSP map-view style) ---
+    ctx.strokeStyle = "#3fb950";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(cx + centerOffset, cy, sma, smb, 0, 0, Math.PI * 2);
+    ctx.stroke();
 
-    // Draw Kerbin
+    // --- Kerbin ---
     ctx.fillStyle = "#1f6feb";
     ctx.beginPath();
     ctx.arc(cx, cy, rKerbin, 0, Math.PI * 2);
@@ -339,49 +365,50 @@ function drawOrbitDiagram(canvasId) {
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Draw orbit ellipse
-    const sma = (rApo + rPeri) / 2;
-    const ecc = latest.ecc || 0;
-    const smaRatio = Math.sqrt(Math.max(0, 1 - ecc * ecc));
-    const smbPix = sma * smaRatio;
-    const centerOffset = sma * ecc;
-
-    ctx.strokeStyle = "#3fb950";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.ellipse(cx + centerOffset, cy, sma, smbPix, 0, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Draw apoapsis and periapsis markers (apo right, peri left of Kerbin)
+    // --- apoapsis marker at the true rA (right of Kerbin) ---
     ctx.fillStyle = "#3fb950";
-    ctx.beginPath(); ctx.arc(cx + centerOffset + sma, cy, 4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#d29922";
-    ctx.beginPath(); ctx.arc(cx + centerOffset - sma, cy, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx + rA * scale, cy, 4, 0, Math.PI * 2); ctx.fill();
 
-    // --- Vessel position from true anomaly (executor `ta` field) ---
-    // Orbit equation r(ta) = a(1-e^2)/(1+e*cos(ta)), ta measured from
-    // periapsis. Peri is at -x (left) of the focus, apo at +x (right):
-    // screen angle phi = PI - ta. Vessel travels peri->top->apo->bottom.
-    const ta = latest.ta;
-    if (ta !== null && ta !== undefined && ta >= 0 && ecc < 1) {
-        const taRad = ta * Math.PI / 180;
-        const rPx = sma * (1 - ecc * ecc) / (1 + ecc * Math.cos(taRad));
-        const phi = Math.PI - taRad;
-        const vx = cx + rPx * Math.cos(phi);
-        const vy = cy - rPx * Math.sin(phi);
-        ctx.fillStyle = "#f85149";
-        ctx.beginPath(); ctx.arc(vx, vy, 5, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "#f85149";
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.arc(vx, vy, 9, 0, Math.PI * 2); ctx.stroke();
+    // --- periapsis marker only when above the surface ---
+    const periAbove = latest.peri > 0;
+    if (periAbove) {
+        ctx.fillStyle = "#d29922";
+        ctx.beginPath(); ctx.arc(cx - rP * scale, cy, 4, 0, Math.PI * 2); ctx.fill();
     }
 
-    // Labels
+    // --- vessel position from true anomaly (executor `ta` field) ---
+    // r(ta) = a(1-e^2)/(1+e*cos ta), ta measured from periapsis. Peri is
+    // at -x (left) of the focus, apo at +x (right): screen angle
+    // phi = PI - ta. Drawn only when above the surface.
+    const ta = latest.ta;
+    if (ta !== null && ta !== undefined && ta >= 0) {
+        const taRad = ta * Math.PI / 180;
+        const rM = smaM * (1 - ecc * ecc) / (1 + ecc * Math.cos(taRad));
+        if (rM > R) {
+            const rPx = rM * scale;
+            const phi = Math.PI - taRad;
+            const vx = cx + rPx * Math.cos(phi);
+            const vy = cy - rPx * Math.sin(phi);
+            ctx.fillStyle = "#f85149";
+            ctx.beginPath(); ctx.arc(vx, vy, 5, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = "#f85149";
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.arc(vx, vy, 9, 0, Math.PI * 2); ctx.stroke();
+        }
+    }
+
+    // --- labels (corner-anchored so they never overflow the small panel) ---
     ctx.fillStyle = "#8b949e";
     ctx.font = "11px sans-serif";
-    ctx.fillText("Ap: " + fmtBig(apo) + "m", cx + centerOffset + sma + 8, cy + 4);
-    ctx.fillText("Pe: " + fmtBig(peri) + "m", cx + centerOffset - sma - 50, cy + 4);
-    ctx.fillText("Kerbin", cx - 20, cy + rKerbin + 16);
+    ctx.textAlign = "right";
+    ctx.fillText("Ap " + fmtBig(latest.apo) + "m", width - 4, 14);
+    ctx.textAlign = "left";
+    if (periAbove) {
+        ctx.fillText("Pe " + fmtBig(latest.peri) + "m", 4, 14);
+    } else {
+        ctx.fillText("Pe below surface", 4, 14);
+    }
+    ctx.fillText("Kerbin", cx - 20, Math.min(cy + rKerbin + 16, height - 4));
 }
 
 // ---- Contextual panel: ascent profile < 100 km, orbital profile >= 100 km ----
