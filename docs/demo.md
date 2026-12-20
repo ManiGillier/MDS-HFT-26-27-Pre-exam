@@ -78,18 +78,26 @@ exactly-once *effects* over the unreliable terminal channel.
 
 **Steps.**
 1. Game running, executor booted, **not mid-burn**.
-2. Run `./scripts/demo-chaos-ack.sh` (safe variant: sends `THROTTLE 0`),
-   or arm **Drop next ACK** in the UI chaos panel and press `STAGE`
-   (PLAN 5.6 step 3, pad only).
+2. Run `./scripts/demo-chaos-ack.sh` (safe variant: sends `THROTTLE 0`,
+   a **state** verb), or arm **Drop next ACK** in the UI chaos panel and
+   press `STAGE` (PLAN 5.6 step 3, pad only, **event** verb), or
+   `VERB=STAGE ./scripts/demo-chaos-ack.sh`.
 3. Watch the outbox row and the counters.
 
 **Expected.** Row goes `SENT` (attempt 1) → the ACK is swallowed →
 after the 5 s ACK timeout the dispatcher redelivers (attempt 2,
-backoff) → the executor recognizes the cmdId in its dedup list,
-answers `ACK <id> DUP` and does **not** re-execute → row `ACKED`.
-Counters: `redeliveries +1`, `deduped_at_executor +1`. In game, the
-effect happened **exactly once** (throttle moved to 0 once / one
-staging).
+backoff) → row `ACKED`. What happens next depends on the verb class
+(executor.ks):
+
+- **Event verb (STAGE/ABORT)** — the centerpiece: the executor
+  recognizes the cmdId in its dedup list, answers `ACK <id> DUP` and
+  does **not** re-execute → exactly one effect **via dedup**.
+  Counters: `redeliveries +1`, `deduped_at_executor +1`.
+- **State verb (THROTTLE/GUIDE)** — naturally idempotent, **no dedup**:
+  the redelivery re-applies the same lock and gets a plain `ACK` →
+  exactly one effect **via idempotence**. Counters: `redeliveries +1`,
+  `deduped_at_executor` unchanged. (With `THROTTLE 0` the throttle is
+  set to 0 twice — same result.)
 
 **Real capture** (mechanism validated in milestone 2 by simulating ACK
 loss — validation.md §4.3, 2026-12-20):
@@ -130,17 +138,31 @@ recovery (PLAN 5.6 steps 4–5).
 `boot` id); a new executor start (new `boot` id) triggers a clean
 reset instead of mixing histories.
 
-**Real capture** (game quit, 2026-12-20 21:09:25 UTC — bridge log):
+**Real capture** (live run, 2026-12-20 21:16–21:17 UTC, vessel in
+powered ascent — the game and the kOS CPU were never affected, only the
+dashboard's telemetry feed):
 
 ```text
-bridge-1 | INFO bridge: noise: 'Pick Open Telnets  Vessel Name (CPU tagname)'
-bridge-1 | INFO bridge: noise: '<NONE>'
-core-api-1 | "GET /api/bridge/poll?game_connected=false HTTP/1.1" 200 OK
+21:16:55  last sample before stop: met 59.2, alt 10 129 m
+21:16:56  docker compose stop bridge
+21:17:10  GET /api/stats -> bridge_alive: false   (stale threshold = 10 s)
+          latest sample still frozen at met 59.2 (received 21:16:55)
+21:17:14  docker compose start bridge
+21:17:23  bridge log: "Attached. Watching telemetry stream"
+21:17:35  telemetry resumed: met 98.9, alt 43 788 m, vel_vert 900.7 m/s
+          -> ~40 s gap, SAME session (met continuous 59.2 -> 98.9,
+             no reset, history preserved)
 ```
 
-Status: reconnect/re-attach observed live many times during
-development; the scripted mid-flight stop/start capture: *capture
-pending*.
+Observed during this run (fixed same day): `game_connected` is only
+refreshed by bridge polls, so it kept its last value (`true`) while the
+bridge was down — the footer could show « vessel link UP » next to
+« bridge DOWN ». `web/app.js` now shows the vessel link as DOWN whenever
+the bridge is not alive (state unknown without polls). The dispatcher
+itself was never at risk: `tick()` checks `bridge_alive()` first and
+recovers SENT rows to PENDING on bridge loss.
+
+Status: **verified live** (capture above).
 
 ## E5 — Manual guidance from the UI, phase 2 (5 min)
 

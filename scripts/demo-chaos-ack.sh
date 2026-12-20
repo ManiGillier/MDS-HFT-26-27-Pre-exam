@@ -1,24 +1,40 @@
 #!/usr/bin/env bash
-# demo-chaos-ack.sh — KMC demo: lost ACK -> redelivery -> dedup (PLAN 5.6 step 3)
+# demo-chaos-ack.sh — KMC demo: lost ACK -> redelivery (PLAN 5.6 step 3)
 #
-# Arms the chaos flag drop_next_ack, sends ONE harmless state command, and
-# shows the full at-least-once + idempotent-consumer cycle live:
-#   SENT -> (ACK dropped by core-api) -> retry -> executor answers
-#   "ACK <id> DUP" -> row ACKED, deduped_at_executor +1.
-# The command's EFFECT happens exactly once despite two deliveries.
+# Arms the chaos flag drop_next_ack, sends ONE command, and shows the
+# at-least-once delivery cycle live:
+#   SENT -> (ACK dropped by core-api) -> ACK-timeout retry -> ACKed.
 #
-# SAFE VARIANT: uses THROTTLE 0 (sets throttle to 0 once). Do NOT run this
-# mid-burn. The plan's recorded demo uses ABORT on the pad instead.
+# Verb class matters (executor.ks):
+#   - EVENT verbs (STAGE, ABORT): the executor dedups by cmdId, so the
+#     redelivery gets "ACK <id> DUP" and is NOT re-executed -> exactly
+#     one effect via dedup. Counters: redeliveries +1, deduped +1.
+#     >>> Use only on the pad (STAGE fires a stage, ABORT panics).
+#   - STATE verbs (GUIDE, THROTTLE): naturally idempotent, NO dedup —
+#     the redelivery re-applies the same lock and gets a plain ACK ->
+#     exactly one effect via idempotence. Counters: redeliveries +1,
+#     deduped unchanged. Safe default below: THROTTLE 0.
 #
-# Usage:  ./scripts/demo-chaos-ack.sh
+# Usage:  ./scripts/demo-chaos-ack.sh              # safe: THROTTLE 0
+#         VERB=STAGE ./scripts/demo-chaos-ack.sh   # pad only!
 # Env:    API_BASE (default http://localhost:8080/api)
+#         VERB (default THROTTLE), VALUE (default 0)
 
 set -u
 API="${API_BASE:-http://localhost:8080/api}"
+VERB="${VERB:-THROTTLE}"
+VALUE="${VALUE:-0}"
 
 jget() { python -c "import sys,json; d=json.load(sys.stdin); print(d.get('$1',''))" 2>/dev/null; }
 
-echo "=== KMC demo — lost ACK, redelivery, executor dedup ==="
+case "$VERB" in
+  STAGE|ABORT) CLASS="event"; BODY="{\"verb\":\"$VERB\"}" ;;
+  THROTTLE)    CLASS="state"; BODY="{\"verb\":\"THROTTLE\",\"value\":$VALUE}" ;;
+  GUIDE)       CLASS="state"; BODY="{\"verb\":\"GUIDE\",\"target\":\"${TARGET:-KILL}\"}" ;;
+  *) echo "Unknown VERB '$VERB' (STAGE|ABORT|THROTTLE|GUIDE)"; exit 1 ;;
+esac
+
+echo "=== KMC demo — lost ACK, redelivery ($VERB, $CLASS class) ==="
 echo "API: $API"
 echo
 
@@ -29,14 +45,19 @@ if [ "$game" != "True" ]; then
   exit 1
 fi
 
-echo "This will send THROTTLE 0 exactly once (throttle goes to 0)."
-echo "Do NOT run mid-burn. Press Enter to continue, Ctrl+C to abort."
+if [ "$CLASS" = "event" ]; then
+  echo "WARNING: $VERB is an EVENT command — it has a real effect in game."
+  echo "Run this ON THE PAD ONLY (abort actions configured for ABORT)."
+else
+  echo "This sends $VERB $VALUE — a state command, idempotent by nature."
+  echo "THROTTLE 0 sets the throttle to 0: do NOT run mid-burn."
+fi
+echo "Press Enter to continue, Ctrl+C to abort."
 read -r
 
 # 2. Counters before.
-before=$(curl -s "$API/stats")
 echo "--- Counters before:"
-echo "$before" | python -c "
+curl -s "$API/stats" | python -c "
 import sys, json
 d = json.load(sys.stdin)
 print('    sent=%s acked=%s redeliveries=%s deduped=%s' % (
@@ -51,9 +72,9 @@ echo "--- Chaos armed: drop_next_ack=true"
 
 # 4. Send the command.
 resp=$(curl -s -X POST "$API/commands" -H 'Content-Type: application/json' \
-  -d '{"verb":"THROTTLE","value":0}')
+  -d "$BODY")
 cid=$(echo "$resp" | jget short_id)
-echo "--- Sent THROTTLE 0 as cmd $cid — watching status (1 sample/s):"
+echo "--- Sent $VERB as cmd $cid — watching status (1 sample/s):"
 
 # 5. Poll the outbox row until ACKED (ACK timeout 5 s + backoff => ~6-7 s cycle).
 last=""
@@ -87,6 +108,13 @@ print('    sent=%s acked=%s redeliveries=%s deduped=%s' % (
     d.get('redeliveries'), d.get('deduped_at_executor')))
 "
 echo
-echo "Expected: redeliveries +1, deduped_at_executor +1, row ACKED,"
-echo "and the throttle moved to 0 exactly ONCE in game."
+if [ "$CLASS" = "event" ]; then
+  echo "Expected: redeliveries +1, deduped_at_executor +1, row ACKED,"
+  echo "and the effect happened exactly ONCE in game (executor dedup)."
+else
+  echo "Expected: redeliveries +1, row ACKED, plain ACK (state verbs are"
+  echo "not deduped — the redelivery re-applied the same lock harmlessly)."
+  echo "For the DUP centerpiece, use an event verb on the pad:"
+  echo "  VERB=STAGE ./scripts/demo-chaos-ack.sh"
+fi
 echo "=== Demo done. ==="

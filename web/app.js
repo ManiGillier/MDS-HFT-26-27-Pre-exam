@@ -271,7 +271,10 @@ async function refreshOutboxStats() {
         const s = await resp.json();
         const el = document.getElementById("outbox-stats");
         if (!el) return;
-        const link = s.game_connected ? "vessel link UP" : "vessel link DOWN";
+        // game_connected is only refreshed by bridge polls: while the
+        // bridge is down it keeps its last value, so treat the vessel
+        // link as DOWN whenever the bridge is not alive (state unknown).
+        const link = (s.bridge_alive && s.game_connected) ? "vessel link UP" : "vessel link DOWN";
         const bridge = s.bridge_alive ? "bridge UP" : "bridge DOWN";
         el.innerHTML =
             `sent <b>${s.commands_sent || 0}</b> · ` +

@@ -141,6 +141,12 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
 
 ## 5. Known limitations (honest list)
 
+- `game_connected` is refreshed only by bridge polls: while the bridge
+  is down it keeps its last value (observed live 2026-12-20 during the
+  E4 bridge stop/start test — flag stayed `true` for the whole gap).
+  The dispatcher is safe (`tick()` checks `bridge_alive()` first and
+  recovers SENT rows); the dashboard footer now treats the vessel link
+  as DOWN whenever the bridge is not alive (web/app.js fix, same day).
 - Command channel latency: ~1 s round trip (typing pace + 1 char/frame
   executor read + poll interval). Fine for staging/guidance, not for
   fast loops.
