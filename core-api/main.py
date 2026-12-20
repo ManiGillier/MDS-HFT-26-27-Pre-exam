@@ -144,7 +144,7 @@ def get_stats():
 
 
 @app.post("/api/telemetry", response_model=TelemetryResponse)
-def ingest_telemetry(sample: TelemetrySample):
+async def ingest_telemetry(sample: TelemetrySample):
     """Ingest a telemetry sample from the bridge."""
     global latest_sample
     stats["samples_received"] += 1
@@ -153,7 +153,7 @@ def ingest_telemetry(sample: TelemetrySample):
     payload = sample.model_dump(exclude_none=True)
     payload["_received_at"] = datetime.now(timezone.utc).isoformat()
 
-    # Store in Postgres
+    # Store in Postgres (sync call, runs in thread pool via FastAPI)
     try:
         seq = db.insert_telemetry(SESSION_ID, payload)
         stats["samples_stored"] += 1
@@ -170,8 +170,8 @@ def ingest_telemetry(sample: TelemetrySample):
         "payload": payload,
     }
 
-    # Broadcast to WebSocket clients (fire-and-forget)
-    broadcast_to_ws(latest_sample)
+    # Broadcast to WebSocket clients
+    await broadcast_to_ws(latest_sample)
 
     return TelemetryResponse(
         seq=seq,
@@ -216,22 +216,27 @@ async def websocket_telemetry(ws: WebSocket):
 
     try:
         while True:
-            # Keep the connection alive; client doesn't need to send
-            await ws.receive_text()
+            # Wait for any message from client (used as keepalive/ping).
+            # The frontend sends periodic pings to keep the connection alive.
+            # If the client disconnects, receive_text raises WebSocketDisconnect.
+            msg = await ws.receive_text()
+            if msg == "ping":
+                await ws.send_text("pong")
     except WebSocketDisconnect:
         pass
+    except Exception as e:
+        log.warning("WS error: %s", e)
     finally:
         ws_clients.discard(ws)
         log.info("WS client disconnected (%d total)", len(ws_clients))
 
 
-def broadcast_to_ws(message: dict) -> None:
+async def broadcast_to_ws(message: dict) -> None:
     """Send a message to all connected WebSocket clients."""
-    import asyncio
     disconnected = set()
-    for ws in ws_clients:
+    for ws in list(ws_clients):
         try:
-            asyncio.create_task(ws.send_json(message))
+            await ws.send_json(message)
         except Exception:
             disconnected.add(ws)
     for ws in disconnected:

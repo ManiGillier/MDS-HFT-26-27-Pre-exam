@@ -12,6 +12,7 @@ const API_BASE = `/api`;  // proxied by web server
 let ws = null;
 let reconnectDelay = 1000;
 let reconnectTimer = null;
+let pingTimer = null;
 
 function setStatus(status, text) {
     const el = document.getElementById("connection-status");
@@ -22,6 +23,7 @@ function setStatus(status, text) {
 
 function connect() {
     setStatus("connecting", "Connecting...");
+    console.log("Connecting to", WS_URL);
 
     ws = new WebSocket(WS_URL);
 
@@ -29,6 +31,12 @@ function connect() {
         setStatus("connected", "Live");
         reconnectDelay = 1000;
         console.log("WebSocket connected");
+        // Send ping every 10s to keep connection alive
+        pingTimer = setInterval(() => {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send("ping");
+            }
+        }, 10000);
     };
 
     ws.onmessage = (event) => {
@@ -38,13 +46,14 @@ function connect() {
                 handleTelemetry(msg);
             }
         } catch (e) {
-            console.error("Failed to parse WS message:", e);
+            console.error("Failed to parse WS message:", e, event.data);
         }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
         setStatus("disconnected", "Disconnected");
-        console.log("WebSocket closed, reconnecting in", reconnectDelay, "ms");
+        console.log("WebSocket closed:", event.code, event.reason);
+        if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
         scheduleReconnect();
     };
 
@@ -67,8 +76,6 @@ function handleTelemetry(msg) {
     const payload = msg.payload;
     pushSample(msg);
     updateGauges(payload);
-
-    // Update footer stats periodically
     updateFooterStats();
 }
 
