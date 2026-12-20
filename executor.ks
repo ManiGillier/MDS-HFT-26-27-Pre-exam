@@ -12,7 +12,8 @@
 //
 // The bridge service parses these lines out of the telnet stream.
 //
-// Tested kOS version: TO-FILL-DURING-VALIDATION
+// Tested with: KSP 1.12.5 (build 03190) + kOS v1.6.0.1, validated 2026-12-20
+// (full checklist: docs/validation.md)
 // AI assistance: written by Mistral Vibe, validated in-game by human.
 //
 // NOTE: Kerboscript escapes quotes by DOUBLING them (""), not with

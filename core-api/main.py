@@ -65,7 +65,8 @@ stats = {
 }
 
 # Command dispatcher (Pattern A outbox state machine)
-dispatcher = Dispatcher(store=db)
+# ACK_TIMEOUT: seconds to wait for the executor ACK before retrying (default 5.0)
+dispatcher = Dispatcher(store=db, ack_timeout=float(os.getenv("ACK_TIMEOUT", "5.0")))
 
 # Chaos mode state (PLAN 5.5) — in-memory demo instrument. Flags ride
 # to the bridge in the poll response; one-shot flags stay set until the
