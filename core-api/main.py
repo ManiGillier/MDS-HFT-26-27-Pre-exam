@@ -31,6 +31,7 @@ from pydantic import BaseModel, Field
 
 import db
 from dispatcher import Dispatcher
+from session import detect_session_break
 
 logging.basicConfig(
     level=logging.INFO,
@@ -47,6 +48,10 @@ ws_clients: set[WebSocket] = set()
 
 # In-memory latest sample (fast path, no DB round-trip)
 latest_sample: dict | None = None
+
+# Game UT of the last ingested sample — used to detect game-clock
+# rewinds (revert/save load) when the boot id collides.
+last_ingested_ut: float | None = None
 
 # Counters
 stats = {
@@ -90,8 +95,16 @@ def build_line(row: dict) -> str:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global last_ingested_ut
     log.info("Starting core-api, session_id=%s", SESSION_ID)
     db.init_pool()
+    # Initialize the rewind detector from the last stored sample so a
+    # game-clock rewind that happened while core-api was down is still
+    # detected on the next ingest.
+    row = db.get_latest_telemetry()
+    if row and isinstance(row.get("payload"), dict):
+        last_ingested_ut = row["payload"].get("ut")
+        log.info("Rewind detector initialized at ut=%s", last_ingested_ut)
     # Recovery: rows stuck in SENT from a previous run return to PENDING.
     recovered = db.cmd_recover_sent()
     if recovered:
@@ -227,42 +240,51 @@ def get_stats():
     }
 
 
+async def _reset_session(boot_str: str, reason: str) -> None:
+    """Clear all telemetry and notify WS clients of a new session."""
+    global latest_sample
+    deleted = db.clear_telemetry()
+    log.info("%s. Cleared %d samples.", reason, deleted)
+    # Reset in-memory state and counters
+    latest_sample = None
+    stats["samples_received"] = 1  # the triggering sample
+    stats["samples_stored"] = 0
+    # Notify WS clients to clear their local history
+    await broadcast_to_ws({"type": "reset", "boot_id": boot_str})
+
+
 @app.post("/api/telemetry", response_model=TelemetryResponse)
 async def ingest_telemetry(sample: TelemetrySample):
     """Ingest a telemetry sample from the bridge.
 
-    Detects executor restarts via the `boot` field (unique per script
-    start). When the boot_id changes, all previous telemetry is cleared
+    Detects session breaks via the `boot` field (unique per script
+    start) and via game-clock rewinds (revert/save load with a
+    colliding boot id). On a break, all previous telemetry is cleared
     and a reset event is broadcast to WebSocket clients.
     """
-    global latest_sample
+    global latest_sample, last_ingested_ut
     stats["samples_received"] += 1
     stats["bridge_posts"] += 1
 
     payload = sample.model_dump(exclude_none=True)
     payload["_received_at"] = datetime.now(timezone.utc).isoformat()
 
-    # --- Boot change detection: reset on executor restart ---
+    # --- Session-break detection ---
     boot_id = payload.get("boot")
     if boot_id is not None:
         boot_str = str(int(boot_id))
         try:
             stored_boot = db.get_meta("boot_id")
-            if stored_boot is not None and stored_boot != boot_str:
-                deleted = db.clear_telemetry()
-                log.info(
-                    "New boot detected (%s -> %s). Cleared %d samples.",
-                    stored_boot, boot_str, deleted,
-                )
-                # Reset in-memory state and counters
-                latest_sample = None
-                stats["samples_received"] = 1  # this sample
-                stats["samples_stored"] = 0
-                # Notify WS clients to clear their local history
-                await broadcast_to_ws({"type": "reset", "boot_id": boot_str})
+            reason = detect_session_break(
+                stored_boot, boot_str, last_ingested_ut, payload.get("ut")
+            )
+            if reason is not None:
+                await _reset_session(boot_str, reason)
             db.set_meta("boot_id", boot_str)
+            if payload.get("ut") is not None:
+                last_ingested_ut = payload["ut"]
         except Exception as e:
-            log.error("Boot detection failed: %s", e)
+            log.error("Session-break detection failed: %s", e)
 
     # Store in Postgres (sync call, runs in thread pool via FastAPI)
     try:

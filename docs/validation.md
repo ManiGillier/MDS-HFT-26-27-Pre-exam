@@ -123,7 +123,7 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
 | Live UI command path (2026-12-20, user-driven from dashboard) | **PASS**: throttle slider auto-send (`THROTTLE 0.35`, `0.55` ACKED), dial auto-send with roll (`GUIDE HEADING 90 31 0`, `HEADING 90 4 0` ACKED), `GUIDE RETROGRADE` ACKED, `THROTTLE 0` ACKED |
 | Bridge auto-recovery after CPU power-on | **PASS**: with CPU off, attach correctly rejected (`<NONE>` check); auto-attached when CPU appeared — no manual restart needed. v0.4 banner confirmed live in bridge log |
 | Offline queue flush across reboot | **PASS**: a GUIDE typed into the dying terminal during ABORT was re-typed (attempt 3) after the executor rebooted and ACKed — at-least-once delivery worked as designed |
-| Boot-id collision after save revert | **ISSUE FOUND**: reverting/loading a save restores game UT, so a new executor instance can get the **same** boot id (rounded UT at start) as a previous session → core-api auto-reset does not fire and old/new history mix. Observed 2026-12-20; cleared manually via `POST /api/telemetry/reset` (145 rows). See known limitations |
+| Boot-id collision after save revert | **ISSUE FOUND 2026-12-20, FIXED same day (core-api)**: reverting/loading a save rewinds game UT, so a new executor instance can get the **same** boot id (rounded UT at start) as a previous session → the boot-change auto-reset did not fire and old/new history mixed. Observed twice (145 rows cleared manually the first time; 694 rows the second time — boot 4780510, met rewinding 981.7 -> 43.9). Fix: `session.py` `detect_session_break()` detects game-clock rewinds (ut drop > 2 s) with unchanged boot id and resets; detector initialized from DB at startup. 8 unit tests PASS; live-verified no false positives. See known limitations for the residual edge |
 | Refresh breaking plots (zigzag lines) | **FIXED 2026-12-20**: WS sends latest sample on connect, then loadHistory pushed fetched history after it → array `[newest, oldest…newest]`. loadHistory now merges+sorts by (boot, ut) and dedupes; pushSample drops tail duplicates. Regression-tested (deterministic + race scenarios) |
 | Control sync on reload / new craft | **IMPLEMENTED 2026-12-20**: first real telemetry sample initializes dials+slider — commanded target (`cmd_h/p/r`, executor v0.5) when steering=HEADING, else actual attitude; WS reset re-arms sync for new craft; user touch wins within a session. 13 mock-DOM assertions PASS. Executor v0.5 deployed to archive; in-game `cmd_*` validation PENDING (activates on next CPU boot — running instance was v0.4, not rebooted mid-flight) |
 | Prograde frame modes (KSP-style ORBIT/SURFACE) | **IMPLEMENTED 2026-12-20**: user reported the prograde marker incorrect — executor used `PROGRADE:VECTOR` (orbital frame only) while KSP's navball switches frames. Executor v0.6 adds surface-frame prograde (`surf_x/y/z` from `SHIP:VELOCITY:SURFACE:NORMALIZED`, zero vector at rest); UI gains a NAV: ORBIT/SURFACE toggle (FMA strip, localStorage-persisted) switching both the P/R markers and the velocity tape (VORB/VSUR). 18 mock-DOM assertions PASS (marker positions per frame, tape values/titles, old-executor fallback, zero-vector hide, persistence). v0.6 in archive; in-game visual comparison vs stock navball PENDING (next CPU boot) |
@@ -157,10 +157,21 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
   nowhere). The bridge stays honest via the telemetry-freshness check
   (`game_connected` = false), but after powering a CPU back on,
   restart the bridge if telemetry does not resume on its own.
-- **Boot-id collision on save revert**: the boot id is the rounded
-  universal time at executor start. Reverting a flight or loading a
-  save restores game UT, so a new executor instance can receive the
-  same boot id as an earlier session — core-api's auto-reset then
-  does not fire and old/new telemetry history mix. Workaround:
-  `POST /api/telemetry/reset` manually. A future fix could add a
-  random component to the boot id or detect `met` going backward.
+- **Boot-id collision on save revert — FIXED core-api side
+  2026-12-20**: the boot id is the rounded universal time at executor
+  start. Reverting a flight or loading a save rewinds game UT, so a
+  new executor could receive the same boot id as an earlier session
+  and the boot-change auto-reset did not fire (old/new history mixed;
+  observed twice on 2026-12-20, e.g. boot 4780510 with met rewinding
+  981.7 -> 43.9). Fix: `core-api/session.py` `detect_session_break()`
+  also treats a game-clock rewind (ut decreasing by more than
+  `REWIND_TOLERANCE_S` = 2 s) with an unchanged boot id as a session
+  break and clears telemetry + broadcasts reset. The detector state
+  (`last_ingested_ut`) is initialized from the DB's latest sample in
+  the lifespan handler, so rewinds during core-api downtime are
+  caught too. Unit-tested (8 cases incl. the observed collision,
+  tolerance edges, warp forward, missing ut); verified live: no false
+  positives on the normal forward flow. Residual edge (not fixed):
+  a rewind smaller than the tolerance combined with a very short
+  previous flight could still collide undetected — an executor-side
+  random/finer boot-id component would close it completely.
