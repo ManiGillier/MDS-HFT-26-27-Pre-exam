@@ -55,6 +55,24 @@ function fmtBig(value) {
 
 // ---- DOM updates ----
 
+// Stage-needed alert thresholds (m/s). Telemetry dv values are integers
+// (kOS, rounded): a current stage at or below DV_STAGE_EMPTY is
+// considered spent; the rocket still has delta-v when dv_total is
+// above DV_ROCKET_MIN.
+const DV_STAGE_EMPTY = 5;
+const DV_ROCKET_MIN = 5;
+
+// Blink the STAGE button red/white when the current stage is spent
+// but the rocket still has delta-v left ("stage now" indicator).
+function updateStageAlert(p) {
+    const btn = document.getElementById("btn-stage");
+    if (!btn) return;
+    const dvStage = p.dv_stage, dvTotal = p.dv_total;
+    const stageSpent = dvStage !== null && dvStage !== undefined && dvStage <= DV_STAGE_EMPTY;
+    const rocketHasDv = dvTotal !== null && dvTotal !== undefined && dvTotal > DV_ROCKET_MIN;
+    btn.classList.toggle("stage-empty", stageSpent && rocketHasDv);
+}
+
 function updateGauges(p) {
     // Status bar
     document.getElementById("t-met").textContent = fmtTime(p.met);
@@ -72,6 +90,7 @@ function updateGauges(p) {
     document.getElementById("g-dv-total").textContent = fmtBig(p.dv_total);
     document.getElementById("g-dv-stage").textContent = fmtBig(p.dv_stage);
     document.getElementById("g-dv-vac").textContent = fmtBig(p.dv_total_vac);
+    updateStageAlert(p);
 
     // Secondary gauges
     document.getElementById("g-fuel").textContent = fmt(p.fuel, 1);

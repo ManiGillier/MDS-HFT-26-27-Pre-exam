@@ -483,6 +483,26 @@ value {
     color: var(--accent-red);
 }
 
+/* Stage-needed alert: current stage spent but the rocket still has
+   delta-v — the STAGE button blinks red/white until the user stages
+   (or the condition clears). */
+@keyframes stage-blink {
+    0%, 49.9% {
+        background-color: var(--accent-red);
+        border-color: var(--accent-red);
+        color: #ffffff;
+    }
+    50%, 100% {
+        background-color: #ffffff;
+        border-color: var(--accent-red);
+        color: var(--accent-red);
+    }
+}
+
+#btn-stage.stage-empty {
+    animation: stage-blink 1s infinite;
+}
+
 .cmd-guide {
     border-color: var(--accent);
     color: var(--accent);

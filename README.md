@@ -88,6 +88,12 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
 
 ### Dashboard command panel
 
+- **STAGE button alert**: when the current stage is spent (`dv_stage`
+  ≤ 5 m/s) but the rocket still has delta-v (`dv_total` > 5 m/s), the
+  STAGE button blinks red/white (1 Hz CSS animation) as a "stage now"
+  indicator; it stops as soon as you stage or the condition clears.
+  Thresholds are the `DV_STAGE_EMPTY` / `DV_ROCKET_MIN` constants in
+  `web/dashboard.js`.
 - **Guide buttons** (PROGRADE / RETROGRADE / UP / KILL) send immediately;
   the button matching the executor's current `steering` mode stays
   highlighted, with a `steering: <mode>` readout. KILL releases the
