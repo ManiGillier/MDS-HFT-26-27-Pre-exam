@@ -231,6 +231,7 @@ value {
 }
 
 #ball-stack {
+    position: relative; /* PiP insets anchor to the ball, not the cell */
     height: 100%;
     aspect-ratio: 1 / 1.16;
     max-width: 100%;
@@ -251,7 +252,10 @@ value {
     flex-shrink: 0;
 }
 
-/* PiP insets — overlap the ball corners when the window is narrow */
+/* PiP insets — anchored to the ball-stack (the navball itself), lower
+   corners, symmetric about the ball center at any window size.
+   Widths are clamp()ed as % of the ball so the two panels never
+   overlap each other, even on narrow windows. */
 .pip {
     position: absolute;
     bottom: 46px;
@@ -266,7 +270,7 @@ value {
 
 #pip-ground {
     left: 6px;
-    width: 196px;
+    width: clamp(130px, 34%, 196px);
 }
 
 #pip-ground canvas {
@@ -276,7 +280,7 @@ value {
 
 #pip-ascent {
     right: 6px;
-    width: 340px;
+    width: clamp(220px, 62%, 340px);
 }
 
 /* Both profiles always visible, stacked. The active one is big on
