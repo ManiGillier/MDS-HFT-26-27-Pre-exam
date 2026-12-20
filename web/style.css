@@ -252,10 +252,13 @@ value {
     flex-shrink: 0;
 }
 
-/* PiP insets — anchored to the ball-stack (the navball itself), lower
-   corners, symmetric about the ball center at any window size.
-   Widths are clamp()ed as % of the ball so the two panels never
-   overlap each other, even on narrow windows. */
+/* PiP insets — anchored to the ball-stack (the navball itself).
+   Wide windows: the panels sit entirely OUTSIDE the ball, hugging its
+   left/right sides, bottom-aligned just above the heading ribbon,
+   symmetric about the ball center (which stays centered in the cell).
+   Narrow windows (media query below): not enough room beside the ball
+   inside the cell, so they fall back to overlapping the ball's lower
+   corners. */
 .pip {
     position: absolute;
     bottom: 46px;
@@ -269,8 +272,9 @@ value {
 }
 
 #pip-ground {
-    left: 6px;
-    width: clamp(130px, 34%, 196px);
+    left: auto;
+    right: calc(100% + 8px); /* entirely left of the ball */
+    width: 196px;
 }
 
 #pip-ground canvas {
@@ -279,8 +283,15 @@ value {
 }
 
 #pip-ascent {
-    right: 6px;
-    width: clamp(220px, 62%, 340px);
+    left: calc(100% + 8px); /* entirely right of the ball */
+    right: auto;
+    width: 340px;
+}
+
+@media (max-width: 1500px) {
+    /* Not enough room beside the ball: overlap its lower corners. */
+    #pip-ground { right: auto; left: 6px; }
+    #pip-ascent { left: auto; right: 6px; }
 }
 
 /* Both profiles always visible, stacked. The active one is big on
