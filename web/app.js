@@ -57,6 +57,10 @@ function connect() {
                 handleCommandEvent(msg);
                 return;
             }
+            if (msg.type === "chaos") {
+                updateChaosFlags(msg);
+                return;
+            }
             if (msg.payload) {
                 handleTelemetry(msg);
             }
@@ -279,6 +283,70 @@ async function refreshOutboxStats() {
     } catch (e) {
         // Ignore stats errors
     }
+}
+
+// ---- Chaos mode (PLAN 5.5) ----
+// Demo instrument for the idempotent-delivery pattern: drop ACKs or
+// commands and watch the outbox recover via redelivery + executor dedup.
+
+async function postChaos(patch) {
+    try {
+        const resp = await fetch(`${API_BASE}/chaos`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(patch),
+        });
+        if (!resp.ok) return;
+        updateChaosFlags(await resp.json());
+        refreshChaosCounters();
+    } catch (e) {
+        // Ignore chaos errors
+    }
+}
+
+function updateChaosFlags(c) {
+    const active = [];
+    if (c.drop_next_ack) active.push("drop-next-ACK");
+    if (c.drop_next_command) active.push("drop-next-cmd");
+    if (c.drop_ack_prob > 0) active.push("ACKs " + Math.round(c.drop_ack_prob * 100) + "%");
+    const el = document.getElementById("chaos-flags");
+    if (el) {
+        el.textContent = active.length ? active.join(" · ") : "off";
+        el.classList.toggle("armed", active.length > 0);
+    }
+    const sel = document.getElementById("chaos-prob");
+    if (sel && c.drop_ack_prob !== undefined && c.drop_ack_prob !== null) {
+        sel.value = String(c.drop_ack_prob);
+    }
+}
+
+async function refreshChaosCounters() {
+    try {
+        const resp = await fetch(`${API_BASE}/stats`);
+        if (!resp.ok) return;
+        const s = await resp.json();
+        const el = document.getElementById("chaos-counters");
+        if (!el) return;
+        el.innerHTML =
+            `redeliveries <b>${s.redeliveries || 0}</b> · ` +
+            `deduped <b>${s.deduped_at_executor || 0}</b><br>` +
+            `acked <b>${s.commands_acked || 0}</b> · ` +
+            `failed <b>${s.commands_failed || 0}</b> · ` +
+            `naks <b>${s.naks || 0}</b>`;
+    } catch (e) {
+        // Ignore stats errors
+    }
+}
+
+async function refreshChaos() {
+    try {
+        const resp = await fetch(`${API_BASE}/chaos`);
+        if (!resp.ok) return;
+        updateChaosFlags(await resp.json());
+    } catch (e) {
+        // Ignore chaos errors
+    }
+    refreshChaosCounters();
 }
 
 // ---- Steering mode indicator ----
@@ -564,6 +632,16 @@ function wireCommandButtons() {
     wireDial("pitch");
     wireDial("roll");
     drawDials();
+
+    // Chaos panel (PLAN 5.5)
+    on("chaos-drop-ack", () => postChaos({ drop_next_ack: true }));
+    on("chaos-drop-cmd", () => postChaos({ drop_next_command: true }));
+    const probSel = document.getElementById("chaos-prob");
+    if (probSel) {
+        probSel.addEventListener("change", () => {
+            postChaos({ drop_ack_prob: parseFloat(probSel.value) });
+        });
+    }
 }
 
 // ---- Navball frame mode toggle (KSP-style ORBIT/SURFACE) ----
@@ -595,5 +673,7 @@ document.addEventListener("DOMContentLoaded", () => {
     refreshOutboxStats();
     setInterval(refreshOutbox, 5000);
     setInterval(refreshOutboxStats, 5000);
+    refreshChaos();
+    setInterval(refreshChaos, 2000);
     logConsole("command console ready");
 });

@@ -161,6 +161,30 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
   on the ellipse; an impact trajectory (periapsis deep enough that the
   ellipse would not close) shows an "Impact trajectory" notice instead.
 
+### Chaos panel (PLAN 5.5 — demo instrument)
+
+Bottom-right cell of the bottom row. Arms fault injection to
+demonstrate the idempotent-delivery pattern live:
+
+- **Drop next ACK** (one-shot): the bridge swallows the next ACK — the
+  command row stays SENT, the dispatcher times out (5 s) and
+  redelivers, the executor answers `ACK DUP` (dedup by command id) →
+  **delivered twice, executed once**. Counters: redeliveries +1,
+  deduped +1.
+- **Drop next cmd** (one-shot): the bridge skips typing the next
+  command — the row stays SENT until the ACK timeout redelivers it
+  (retry/backoff demonstrated).
+- **ACK drop: off/10/25/50%** (persistent): drops each ACK with
+  probability p.
+- Flags ride from core-api to the bridge in the poll response;
+  one-shots stay armed server-side until the bridge consumes them and
+  POSTs the clear back (accurate UI state). All actions are timestamped
+  in the core-api and bridge logs. Everything defaults to **off**.
+- « Kill bridge » is an operator action (`docker compose stop bridge`),
+  not a UI button — see the demo script.
+
+Recorded demo script: [docs/demo-script.md](docs/demo-script.md).
+
 ### PFD layout (single screen)
 
 The dashboard is a single-screen Primary Flight Display inspired by
@@ -194,7 +218,8 @@ windows fall back to scrolling):
   prediction.
 - **Command bar**: event/guide buttons, the three attitude dials,
   throttle slider.
-- **Bottom row**: command console + durable outbox side by side.
+- **Bottom row**: command console + durable outbox + **chaos panel**
+  side by side.
 
 ### Control sync (reload / new craft)
 
@@ -327,7 +352,9 @@ kmc/
       (STAGE/ABORT/GUIDE/THROTTLE via `TERMINAL:INPUT`) — validated
       end-to-end with the real game, including ACK-loss → redelivery →
       executor dedup (`ACK DUP`)
-- [ ] **Milestone 3:** Chaos mode (drop ACKs, kill bridge) + recorded demo
+- [~] **Milestone 3:** Chaos mode (drop ACKs, kill bridge) + recorded demo
+      — chaos panel implemented and unit-tested (see below); the
+      recorded demo itself is pending (script: [docs/demo-script.md](docs/demo-script.md))
 - [ ] **Milestone 4:** Manual guidance polish (heading/pitch dials,
       target-vs-actual attitude) — dials, steering indicator, navball
       markers implemented and mock-validated; in-flight validation pending

@@ -554,18 +554,75 @@ value {
 
 #bottom-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 0.9fr);
     gap: 6px;
     min-height: 0;
 }
 
-#console-cell, #outbox-cell {
+#console-cell, #outbox-cell, #chaos-cell {
     background: var(--bg-card);
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 6px 10px;
     overflow-y: auto;
     min-height: 0;
+}
+
+/* Chaos panel (PLAN 5.5) */
+.chaos-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px;
+}
+
+.chaos-title {
+    font-size: 0.62rem;
+    letter-spacing: 1px;
+    color: var(--text-dim);
+}
+
+.chaos-flags {
+    font-size: 0.62rem;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+}
+
+.chaos-flags.armed {
+    color: var(--accent-red);
+    font-weight: 600;
+}
+
+.chaos-btns {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin: 5px 0 4px;
+    align-items: center;
+}
+
+.chaos-btn {
+    padding: 3px 7px;
+    font-size: 0.68rem;
+    border-color: var(--accent-red);
+    color: var(--accent-red);
+}
+
+.chaos-select {
+    background: var(--bg-hover);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 0.68rem;
+    font-family: inherit;
+    padding: 3px 4px;
+}
+
+.chaos-counters {
+    font-size: 0.62rem;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
 }
 
 .cmd-console {

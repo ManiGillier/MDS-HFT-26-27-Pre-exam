@@ -30,6 +30,7 @@ Env vars:
 import json
 import logging
 import os
+import random
 import socket
 import time
 import urllib.request
@@ -73,6 +74,13 @@ class Bridge:
         # event verbs, so re-typing is safe; the cache just avoids
         # duplicate typing within one delivery incarnation.
         self.typed_cache: set[tuple[str, int]] = set()
+        # Chaos mode (PLAN 5.5) — local latch state, updated from the
+        # chaos flags in poll responses.
+        self.chaos_drop_next_ack = False
+        self.chaos_drop_next_command = False
+        self.chaos_drop_ack_prob = 0.0
+        # One-shot flags consumed locally but not yet cleared server-side.
+        self.chaos_pending_clear: set[str] = set()
 
     def run(self) -> None:
         """Main loop: connect, read, forward. Reconnect on failure."""
@@ -202,12 +210,70 @@ class Bridge:
         self.attached = True
         log.info("Re-attached successfully.")
 
+    # ---- chaos mode (PLAN 5.5) ----
+
+    def _chaos_update_from_poll(self, c: dict) -> None:
+        """Update local chaos state from a poll response.
+
+        One-shot flags LATCH: a false in a later poll must not clear a
+        flag the server already passed but we haven't consumed yet.
+        The probability flag is persistent and authoritative.
+        """
+        if c.get("drop_next_ack"):
+            self.chaos_drop_next_ack = True
+        if c.get("drop_next_command"):
+            self.chaos_drop_next_command = True
+        self.chaos_drop_ack_prob = float(c.get("drop_ack_prob") or 0.0)
+
+    def _chaos_should_drop_ack(self) -> bool:
+        """Consume ACK-drop flags; True means swallow this ACK (do not
+        report it to core-api — the row stays SENT for redelivery)."""
+        if self.chaos_drop_next_ack:
+            self.chaos_drop_next_ack = False
+            self.chaos_pending_clear.add("drop_next_ack")
+            return True
+        if self.chaos_drop_ack_prob > 0 and random.random() < self.chaos_drop_ack_prob:
+            return True
+        return False
+
+    def _chaos_should_drop_command(self) -> bool:
+        """Consume the one-shot command-drop flag."""
+        if self.chaos_drop_next_command:
+            self.chaos_drop_next_command = False
+            self.chaos_pending_clear.add("drop_next_command")
+            return True
+        return False
+
+    def _chaos_flush_clears(self) -> None:
+        """POST consumed one-shot clears back to core-api so the server
+        and UI state stay accurate. Called at the start of each poll,
+        before the GET — single-threaded loop, so no stale re-latch."""
+        for flag in sorted(self.chaos_pending_clear):
+            try:
+                req = urllib.request.Request(
+                    f"{CORE_API_URL}/api/chaos",
+                    data=json.dumps({flag: False}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=3) as resp:
+                    resp.read()
+                log.info("CHAOS: cleared %s server-side (consumed)", flag)
+            except Exception as e:
+                log.warning("CHAOS: failed to clear %s: %s", flag, e)
+                continue  # keep pending — retried on the next poll
+            self.chaos_pending_clear.discard(flag)
+
     def _handle_line(self, line) -> None:
         """Handle a parsed line from the terminal stream."""
         if line.is_telemetry and line.telemetry:
             self.last_telemetry_time = time.monotonic()
             self._forward_telemetry(line.telemetry)
         elif line.is_ack:
+            if self._chaos_should_drop_ack():
+                log.warning("CHAOS: swallowed ACK %s%s — row stays SENT for redelivery/dedup",
+                            line.ack_id, " DUP" if line.ack_dup else "")
+                return
             log.info("ACK: %s%s", line.ack_id, " DUP" if line.ack_dup else "")
             self._post_ack(line.ack_id, dup=line.ack_dup)
         elif line.is_nak:
@@ -233,6 +299,7 @@ class Bridge:
         """
         if not self.client:
             return
+        self._chaos_flush_clears()
         gc = self._game_connected()
         url = (f"{CORE_API_URL}/api/bridge/poll"
                f"?game_connected={'true' if gc else 'false'}")
@@ -242,6 +309,8 @@ class Bridge:
         except Exception as e:
             log.warning("Poll failed: %s", e)
             return
+
+        self._chaos_update_from_poll(data.get("chaos") or {})
 
         if not gc:
             # Executor not confirmed running — don't type into the void.
@@ -253,6 +322,16 @@ class Bridge:
                 continue
             line = cmd.get("line", "")
             if not line:
+                continue
+            if self._chaos_should_drop_command():
+                # Skip this delivery attempt entirely: cache the key so
+                # the row is not typed on the next poll either — it stays
+                # SENT until the dispatcher's ACK timeout redelivers it
+                # (new attempts number = new key), demonstrating
+                # retry/backoff.
+                self.typed_cache.add(key)
+                log.warning("CHAOS: dropped command %s (attempt %d) before delivery — stays SENT for retry/backoff",
+                            cmd["short_id"], cmd["attempts"])
                 continue
             log.info("Typing order: %r (attempt %d)", line, cmd["attempts"])
             try:

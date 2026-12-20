@@ -147,6 +147,29 @@
                 </tbody>
             </table>
         </div>
+        <!-- Chaos panel (PLAN 5.5): demo instrument for the idempotent
+             delivery pattern — drop ACKs / commands and watch the
+             outbox recover via redelivery + executor dedup. -->
+        <div id="chaos-cell">
+            <div class="chaos-head">
+                <span class="chaos-title">CHAOS</span>
+                <span id="chaos-flags" class="chaos-flags">off</span>
+            </div>
+            <div class="chaos-btns">
+                <button id="chaos-drop-ack" class="cmd-btn chaos-btn"
+                        title="Swallow the next ACK — forces redelivery + executor dedup (exactly-once effect)">Drop next ACK</button>
+                <button id="chaos-drop-cmd" class="cmd-btn chaos-btn"
+                        title="Skip typing the next command — demonstrates retry/backoff">Drop next cmd</button>
+                <select id="chaos-prob" class="chaos-select"
+                        title="Drop each ACK with this probability">
+                    <option value="0">ACK drop: off</option>
+                    <option value="0.1">ACK drop: 10%</option>
+                    <option value="0.25">ACK drop: 25%</option>
+                    <option value="0.5">ACK drop: 50%</option>
+                </select>
+            </div>
+            <div id="chaos-counters" class="chaos-counters">---</div>
+        </div>
     </section>
 
     <script src="dashboard.js"></script>

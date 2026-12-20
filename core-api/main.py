@@ -11,6 +11,8 @@ delivery, PLAN.md section 5):
 - GET  /api/commands        — list outbox rows
 - GET  /api/bridge/poll     — bridge heartbeat + pick up SENT commands
 - POST /api/bridge/ack      — bridge reports ACK/NAK from the executor
+- POST /api/chaos           — arm/disarm chaos flags (PLAN 5.5)
+- GET  /api/chaos           — current chaos flags
 - GET  /api/health          — health check
 - GET  /api/stats           — ingestion + command stats
 - WS   /ws/telemetry        — live broadcast to frontend (telemetry,
@@ -64,6 +66,15 @@ stats = {
 
 # Command dispatcher (Pattern A outbox state machine)
 dispatcher = Dispatcher(store=db)
+
+# Chaos mode state (PLAN 5.5) — in-memory demo instrument. Flags ride
+# to the bridge in the poll response; one-shot flags stay set until the
+# bridge consumes them and POSTs the clear back (accurate UI state).
+chaos = {
+    "drop_next_ack": False,      # one-shot: bridge swallows the next ACK
+    "drop_next_command": False,  # one-shot: bridge skips typing the next command
+    "drop_ack_prob": 0.0,        # persistent: probability of dropping each ACK
+}
 
 
 def build_line(row: dict) -> str:
@@ -420,16 +431,49 @@ def list_commands(limit: int = 50):
     return {"commands": rows, "count": len(rows)}
 
 
+class ChaosRequest(BaseModel):
+    """Chaos arming request (PLAN 5.5). All fields optional."""
+    drop_next_ack: bool | None = None
+    drop_next_command: bool | None = None
+    drop_ack_prob: float | None = None
+
+
+@app.post("/api/chaos")
+async def set_chaos(req: ChaosRequest):
+    """Arm/disarm chaos flags; broadcast the new state to WS clients."""
+    if req.drop_next_ack is not None:
+        chaos["drop_next_ack"] = req.drop_next_ack
+        log.info("CHAOS armed: drop_next_ack=%s", req.drop_next_ack)
+    if req.drop_next_command is not None:
+        chaos["drop_next_command"] = req.drop_next_command
+        log.info("CHAOS armed: drop_next_command=%s", req.drop_next_command)
+    if req.drop_ack_prob is not None:
+        chaos["drop_ack_prob"] = min(max(req.drop_ack_prob, 0.0), 1.0)
+        log.info("CHAOS armed: drop_ack_prob=%.2f", chaos["drop_ack_prob"])
+    await broadcast_to_ws({"type": "chaos", **chaos})
+    return {"status": "ok", **chaos}
+
+
+@app.get("/api/chaos")
+def get_chaos():
+    """Current chaos flags (for the UI panel)."""
+    return dict(chaos)
+
+
 @app.get("/api/bridge/poll")
 async def bridge_poll(game_connected: bool = False):
     """Bridge heartbeat + pickup point for SENT commands.
 
     The bridge polls every ~300 ms. game_connected reports whether the
     telnet link is attached AND telemetry is flowing (executor running).
-    Returns SENT rows with the exact order line to type.
+    Returns SENT rows with the exact order line to type, plus the
+    current chaos flags (PLAN 5.5).
     """
     dispatcher.note_poll(game_connected)
     rows = db.cmd_sent_rows()
+    # Chaos flags ride along (PLAN 5.5). One-shots stay set until the
+    # bridge consumes them and POSTs the clear back — keeps the server
+    # and UI state accurate during the demo.
     return {
         "commands": [
             {
@@ -439,6 +483,7 @@ async def bridge_poll(game_connected: bool = False):
             }
             for r in rows
         ],
+        "chaos": dict(chaos),
     }
 
 
