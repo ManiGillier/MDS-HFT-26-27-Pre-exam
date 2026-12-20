@@ -171,10 +171,10 @@ FUNCTION handleGuide {
                 RETURN.
             }
         }
-        // Clamp per PLAN 4.3: pitch [-10, 90], heading [0, 360].
-        // Roll clamped [-180, 180].
-        IF tP > 90 { SET tP TO 90. }
-        IF tP < -10 { SET tP TO -10. }
+        // Pitch is UNCLAMPED (full range) per user request 2026-12-20 —
+        // authorized deviation from PLAN 4.3's [-10, 90] clamp; kOS
+        // HEADING() accepts any pitch angle. Heading [0, 360] and roll
+        // [-180, 180] clamps retained (they match the UI dial ranges).
         IF tH < 0 { SET tH TO 0. }
         IF tH > 360 { SET tH TO 360. }
         IF tR > 180 { SET tR TO 180. }
@@ -480,7 +480,7 @@ FUNCTION printTelemetry {
 // --- main loop ---
 
 CLEARSCREEN.
-PRINT "KMC executor v0.8.2 — telemetry + commands".
+PRINT "KMC executor v0.8.3 — telemetry + commands".
 PRINT "Telemetry every " + tTelemPeriod + "s; orders via terminal input.".
 PRINT "".
 

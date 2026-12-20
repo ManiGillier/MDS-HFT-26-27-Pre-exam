@@ -357,7 +357,7 @@ class CommandRequest(BaseModel):
     verb: str
     target: str | None = None       # GUIDE: PROGRADE|RETROGRADE|UP|KILL|HEADING|SURFPROGRADE|SURFRETROGRADE
     heading: float | None = None    # GUIDE HEADING: compass 0-360
-    pitch: float | None = None      # GUIDE HEADING: pitch, clamped [-10, 90]
+    pitch: float | None = None      # GUIDE HEADING: pitch above horizon, degrees — unclamped (full range)
     roll: float | None = None       # GUIDE HEADING: roll, clamped [-180, 180]
     value: float | None = None      # THROTTLE: 0..1
 
@@ -390,7 +390,9 @@ async def enqueue_command(req: CommandRequest):
             if req.heading is None or req.pitch is None:
                 raise HTTPException(400, "GUIDE HEADING requires heading and pitch")
             h = min(max(req.heading, 0.0), 360.0)
-            p = min(max(req.pitch, -10.0), 90.0)
+            # Pitch unclamped — full range per user request 2026-12-20
+            # (authorized deviation from PLAN 4.3's [-10, 90] clamp).
+            p = req.pitch
             payload["heading"] = h
             payload["pitch"] = p
             if req.roll is not None:

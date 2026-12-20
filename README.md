@@ -117,7 +117,11 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
   400 ms after the last change they auto-send
   `GUIDE HEADING <h> <p> <r>` (no SET button). Heading dial is a compass
   (N/E/S/W), pitch dial has the horizon at 3/9 o'clock (+90 top, −90
-  bottom), roll dial is 0 at top, clockwise positive.
+  bottom), roll dial is 0 at top, clockwise positive. **Pitch is
+  unclamped** (full −90…+90 dial range passes through core-api and the
+  executor untouched — authorized deviation from PLAN 4.3's [-10, 90]
+  clamp, 2026-12-20; executor v0.8.3). Heading [0, 360] and roll
+  [-180, 180] clamps remain, matching the dial ranges.
 - **Throttle slider** auto-sends `THROTTLE <v>` 400 ms after the last
   change (no SET button).
 - **Navball** shows prograde (green `P`) and retrograde (yellow `R`)
