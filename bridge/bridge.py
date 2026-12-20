@@ -108,14 +108,7 @@ class Bridge:
             log.error("ATTACH FAILED: menu re-displayed (selection not accepted). Response: %r", response_clean[:300])
             raise ConnectionError("CPU attach rejected by server")
         self.attached = True
-        log.info("Attached. Starting executor '%s'...", EXECUTOR_SCRIPT)
-
-        # Start the executor script — use CR only (kOS Return key)
-        self.client.send(f"run {EXECUTOR_SCRIPT}.")
-        time.sleep(0.3)
-        self.client.send("\r")
-        time.sleep(0.5)
-        self._read_available()
+        log.info("Attached. Watching terminal (executor must be started manually in-game).")
 
         # Main read loop — forward everything to the parser
         log.info("Read loop active. Forwarding telemetry to %s", CORE_API_URL)

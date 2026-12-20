@@ -41,7 +41,7 @@ class TelnetClient:
     """Minimal telnet client that speaks just enough protocol for kOS."""
 
     def __init__(self, host: str, port: int, term_type: str = "XTERM",
-                 width: int = 200, height: int = 55, timeout: float = 10.0):
+                 width: int = 200, height: int = 55, timeout: float = 30.0):
         self.host = host
         self.port = port
         self.term_type = term_type

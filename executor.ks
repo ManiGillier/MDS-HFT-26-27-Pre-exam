@@ -11,7 +11,7 @@
 // AI assistance: written by Mistral Vibe, validated in-game by human.
 //
 // NOTE: Kerboscript escapes quotes by DOUBLING them (""), not with
-// backslashes. The q() helper wraps a string in literal double-quotes.
+// backslashes. The jq() helper wraps a string in literal double-quotes.
 
 // --- configuration ---
 SET telemPeriod TO 1.0.          // seconds between telemetry samples
@@ -23,7 +23,7 @@ SET missionStart TO TIME:SECONDS.
 // --- helpers ---
 
 // Format a scalar for JSON with fixed decimal places.
-FUNCTION f {
+FUNCTION jf {
     PARAMETER val, dec.
     SET m TO 10 ^ dec.
     SET rounded TO ROUND(val * m) / m.
@@ -31,8 +31,9 @@ FUNCTION f {
 }
 
 // Wrap a string in literal double-quotes for JSON.
-// Kerboscript escapes " by doubling: """text""" produces "text".
-FUNCTION q {
+// Kerboscript escapes " by doubling it inside strings.
+// Named "jq" because "q" is a builtin kOS function and can't be shadowed.
+FUNCTION jq {
     PARAMETER s.
     RETURN """" + s + """".
 }
@@ -108,38 +109,38 @@ FUNCTION printTelemetry {
     SET gForce TO accMag / 9.81.
     SET hasAtm TO SHIP:BODY:ATM:EXISTS.
 
-    // Build JSON line. q("key") produces "key" with literal quotes.
+    // Build JSON line. jq("key") produces "key" with literal quotes.
     SET json TO "{".
-    SET json TO json + q("ut") + ":" + f(ut, 1) + ",".
-    SET json TO json + q("met") + ":" + f(met, 1) + ",".
-    SET json TO json + q("alt_asl") + ":" + f(altAsl, 1) + ",".
-    SET json TO json + q("alt_agl") + ":" + f(altAgl, 1) + ",".
-    SET json TO json + q("vel_orbit") + ":" + f(velOrbit, 1) + ",".
-    SET json TO json + q("vel_surface") + ":" + f(velSurface, 1) + ",".
-    SET json TO json + q("vel_vert") + ":" + f(velVert, 1) + ",".
-    SET json TO json + q("apo") + ":" + f(apo, 0) + ",".
-    SET json TO json + q("peri") + ":" + f(peri, 0) + ",".
-    SET json TO json + q("incl") + ":" + f(incl, 2) + ",".
-    SET json TO json + q("ecc") + ":" + f(ecc, 4) + ",".
-    SET json TO json + q("lat") + ":" + f(lat, 4) + ",".
-    SET json TO json + q("lon") + ":" + f(lon, 4) + ",".
-    SET json TO json + q("throttle") + ":" + f(thr, 2) + ",".
-    SET json TO json + q("stage") + ":" + f(stageNum, 0) + ",".
-    SET json TO json + q("status") + ":" + q(status) + ",".
-    SET json TO json + q("mass") + ":" + f(shipMass, 2) + ",".
-    SET json TO json + q("thrust") + ":" + f(thrustKN, 1) + ",".
-    SET json TO json + q("q") + ":" + f(dynPress, 4) + ",".
-    SET json TO json + q("dv_total") + ":" + f(dvTotal, 0) + ",".
-    SET json TO json + q("dv_stage") + ":" + f(dvStage, 0) + ",".
-    SET json TO json + q("dv_total_vac") + ":" + f(dvTotalVac, 0) + ",".
-    SET json TO json + q("fuel") + ":" + f(fuel, 1) + ",".
-    SET json TO json + q("fuel_max") + ":" + f(fuelMax, 1) + ",".
-    SET json TO json + q("oxidizer") + ":" + f(oxidizer, 1) + ",".
-    SET json TO json + q("oxidizer_max") + ":" + f(oxidizerMax, 1) + ",".
-    SET json TO json + q("solid_fuel") + ":" + f(solidFuel, 1) + ",".
-    SET json TO json + q("solid_fuel_max") + ":" + f(solidFuelMax, 1) + ",".
-    SET json TO json + q("g_force") + ":" + f(gForce, 2) + ",".
-    SET json TO json + q("has_atm") + ":" + q(hasAtm:TOSTRING).
+    SET json TO json + jq("ut") + ":" + jf(ut, 1) + ",".
+    SET json TO json + jq("met") + ":" + jf(met, 1) + ",".
+    SET json TO json + jq("alt_asl") + ":" + jf(altAsl, 1) + ",".
+    SET json TO json + jq("alt_agl") + ":" + jf(altAgl, 1) + ",".
+    SET json TO json + jq("vel_orbit") + ":" + jf(velOrbit, 1) + ",".
+    SET json TO json + jq("vel_surface") + ":" + jf(velSurface, 1) + ",".
+    SET json TO json + jq("vel_vert") + ":" + jf(velVert, 1) + ",".
+    SET json TO json + jq("apo") + ":" + jf(apo, 0) + ",".
+    SET json TO json + jq("peri") + ":" + jf(peri, 0) + ",".
+    SET json TO json + jq("incl") + ":" + jf(incl, 2) + ",".
+    SET json TO json + jq("ecc") + ":" + jf(ecc, 4) + ",".
+    SET json TO json + jq("lat") + ":" + jf(lat, 4) + ",".
+    SET json TO json + jq("lon") + ":" + jf(lon, 4) + ",".
+    SET json TO json + jq("throttle") + ":" + jf(thr, 2) + ",".
+    SET json TO json + jq("stage") + ":" + jf(stageNum, 0) + ",".
+    SET json TO json + jq("status") + ":" + jq(status) + ",".
+    SET json TO json + jq("mass") + ":" + jf(shipMass, 2) + ",".
+    SET json TO json + jq("thrust") + ":" + jf(thrustKN, 1) + ",".
+    SET json TO json + jq("q") + ":" + jf(dynPress, 4) + ",".
+    SET json TO json + jq("dv_total") + ":" + jf(dvTotal, 0) + ",".
+    SET json TO json + jq("dv_stage") + ":" + jf(dvStage, 0) + ",".
+    SET json TO json + jq("dv_total_vac") + ":" + jf(dvTotalVac, 0) + ",".
+    SET json TO json + jq("fuel") + ":" + jf(fuel, 1) + ",".
+    SET json TO json + jq("fuel_max") + ":" + jf(fuelMax, 1) + ",".
+    SET json TO json + jq("oxidizer") + ":" + jf(oxidizer, 1) + ",".
+    SET json TO json + jq("oxidizer_max") + ":" + jf(oxidizerMax, 1) + ",".
+    SET json TO json + jq("solid_fuel") + ":" + jf(solidFuel, 1) + ",".
+    SET json TO json + jq("solid_fuel_max") + ":" + jf(solidFuelMax, 1) + ",".
+    SET json TO json + jq("g_force") + ":" + jf(gForce, 2) + ",".
+    SET json TO json + jq("has_atm") + ":" + jq(hasAtm:TOSTRING).
     SET json TO json + "}".
 
     PRINT "<<< " + json + " >>>".
