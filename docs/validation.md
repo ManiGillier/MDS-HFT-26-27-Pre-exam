@@ -49,6 +49,7 @@ Kerboscript pitfalls found and fixed (recorded for future edits):
 | Auto-reset on boot change | PASS — core-api log: `New boot detected (4767551 -> 4767335). Cleared 0 samples.` (0 because a manual reset had just emptied the DB); dashboard receives `{"type":"reset"}` and clears history |
 | Manual reset | PASS — `POST /api/telemetry/reset` cleared 4573 samples |
 | Reset survives core-api restart | PASS — boot id persisted in Postgres `meta` table |
+| Rewind detection live (boot-id collision) | PASS — first production catch 2026-12-20 21:20:47 UTC during a flight revert: core-api log `Game clock rewind with unchanged boot id 4788026 (ut 4788263.2 -> 4788029.1) — revert/save load with boot-id collision. Cleared 199 samples.`; dashboard received the reset broadcast and cleared history (see docs/demo.md E2) |
 
 ## 4. Command path (milestone 2)
 

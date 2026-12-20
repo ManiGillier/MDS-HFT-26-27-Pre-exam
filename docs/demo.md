@@ -66,10 +66,48 @@ returns. Nothing is lost, nothing is sent twice.
 then shows both rows flip to `ACKED` with `attempts: 1`, in order.
 Dashboard telemetry goes live at the same moment.
 
-**Real capture.** Queueing while offline and ordered flush were
-observed live during milestone-2 validation (validation.md §4.3);
-the scripted end-to-end run of this exact experiment: *capture
-pending*.
+**Real capture — live automated run** (2026-12-20 21:20 UTC, caught by
+the `scripts/dev/e2-watcher.sh` background watcher). Honest note: the
+link-down window was caused by an in-UI **ABORT** (which powers the kOS
+computer off by design) followed by a **flight revert**, not by a full
+KSP quit — the queueing mechanism demonstrated is identical (the
+dispatcher only sends while the link is up). Script output:
+
+```text
+21:20:05  link DOWN confirmed — launching E2 demo
+--- Enqueueing 2 commands while the game is closed...
+    THROTTLE 0  -> cmd 446572f0
+    GUIDE KILL  -> cmd 3497d8e5
+--- Outbox status:
+    3497d8e5 GUIDE    -> PENDING (attempts: 0)
+    446572f0 THROTTLE -> PENDING (attempts: 0)
+    game link UP after ~40s — watching the flush:
+    3497d8e5:ACKED:1;446572f0:ACKED:1
+=== Demo done: both commands ACKed exactly once, in order. ===
+```
+
+Same run, core-api log — including a **bonus live validation**: the
+flight revert triggered the boot-id-collision rewind detector for the
+first time in production (unit-tested before, seen live now):
+
+```text
+21:20:05.553  Enqueued THROTTLE 446572f0 (state)
+21:20:05.608  Enqueued GUIDE 3497d8e5 (state)
+21:20:47.330  Game clock rewind with unchanged boot id 4788026
+              (ut 4788263.2 -> 4788029.1) — revert/save load with
+              boot-id collision. Cleared 199 samples.
+21:20:47.802  Dispatching THROTTLE 446572f0 (attempt 1)
+21:20:48.635  ACK 446572f0
+21:20:48.809  Dispatching GUIDE 3497d8e5 (attempt 1)
+21:20:49.658  ACK 3497d8e5
+```
+
+DB row timestamps confirm the ordered flush (THROTTLE enqueued first,
+ACKed first): `446572f0 created 21:20:06, acked 21:20:49` ;
+`3497d8e5 created 21:20:06, acked 21:20:50`, both `attempts=1`.
+
+Status: **verified live** (capture above). A literal full-game-quit
+run of PLAN 5.6 steps 1–2 remains optional.
 
 ## E3 — Drop-ACK → redelivery → executor dedup → exactly one effect (3 min) ★ centerpiece
 
