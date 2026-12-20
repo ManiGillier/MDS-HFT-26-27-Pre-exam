@@ -83,6 +83,14 @@ function updateGauges(p) {
     // Position
     document.getElementById("t-lat").textContent = fmt(p.lat, 4) + "°";
     document.getElementById("t-lon").textContent = fmt(p.lon, 4) + "°";
+
+    // Attitude readouts + navball (redrawn on every sample)
+    const hasAtt = p.pitch !== null && p.pitch !== undefined;
+    document.getElementById("a-heading").textContent = hasAtt ? fmt(p.heading, 1) + "°" : "---";
+    document.getElementById("a-cardinal").textContent = hasAtt ? cardinal(p.heading || 0) : "---";
+    document.getElementById("a-pitch").textContent = hasAtt ? fmt(p.pitch, 1) + "°" : "---";
+    document.getElementById("a-roll").textContent = hasAtt ? fmt(p.roll, 1) + "°" : "---";
+    drawNavball(p);
 }
 
 function updateBar(id, value, max) {
@@ -352,10 +360,158 @@ function drawNoData(ctx, width, height, message = "Waiting for telemetry...") {
     ctx.textAlign = "left";
 }
 
+// ---- Navball / artificial horizon ----
+
+function cardinal(heading) {
+    const dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+                  "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+    return dirs[Math.round(((heading % 360) + 360) % 360 / 22.5) % 16];
+}
+
+function drawNavball(p) {
+    const canvas = document.getElementById("navball");
+    if (!canvas) return;
+    if (!p) {
+        p = history.length > 0 ? history[history.length - 1].payload : null;
+    }
+    const { ctx, width, height } = setupCanvas(canvas);
+    ctx.clearRect(0, 0, width, height);
+
+    const cx = width / 2;
+    const cy = height / 2;
+    const radius = Math.min(width, height) / 2 - 40;
+    const ringR = radius + 20;
+    const ppd = radius / 50;  // pixels per degree: 50 deg pitch puts horizon at ball edge
+
+    const hasData = p && p.pitch !== null && p.pitch !== undefined;
+    const pitch = hasData ? p.pitch : 0;
+    const heading = hasData ? (p.heading || 0) : 0;
+    const roll = hasData ? (p.roll || 0) : 0;
+
+    // --- Ball interior: sky, ground, horizon, pitch ladder ---
+    // Clipped to the ball circle. Transform order: center -> rotate(-roll)
+    // -> shift down by pitch. Horizon drawn at local y=0 ends up tilted by
+    // -roll with perpendicular distance pitch*ppd from center.
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.clip();
+
+    ctx.translate(cx, cy);
+    ctx.rotate(-roll * Math.PI / 180);
+    ctx.translate(0, pitch * ppd);
+
+    const big = radius * 4;
+    ctx.fillStyle = "#1f6feb";  // sky
+    ctx.fillRect(-big, -big * 2, big * 2, big * 2);
+    ctx.fillStyle = "#7a4a21";  // ground
+    ctx.fillRect(-big, 0, big * 2, big * 2);
+
+    // Horizon line
+    ctx.strokeStyle = "#e6edf3";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-big, 0);
+    ctx.lineTo(big, 0);
+    ctx.stroke();
+
+    // Pitch ladder (solid above horizon, dashed below)
+    ctx.lineWidth = 1;
+    ctx.font = "9px sans-serif";
+    ctx.textAlign = "center";
+    for (let a = -80; a <= 80; a += 10) {
+        if (a === 0) continue;
+        const y = -a * ppd;
+        const halfW = a % 20 === 0 ? 42 : 24;
+        ctx.strokeStyle = "#e6edf3";
+        if (a < 0) ctx.setLineDash([5, 4]); else ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(-halfW, y);
+        ctx.lineTo(-8, y);
+        ctx.moveTo(8, y);
+        ctx.lineTo(halfW, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (a % 20 === 0) {
+            ctx.fillStyle = "#e6edf3";
+            ctx.fillText(Math.abs(a).toString(), -halfW - 12, y + 3);
+            ctx.fillText(Math.abs(a).toString(), halfW + 12, y + 3);
+        }
+    }
+    ctx.restore();
+
+    // Ball outline
+    ctx.strokeStyle = "#30363d";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // --- Compass ring (rotates so current heading is at top) ---
+    ctx.save();
+    ctx.translate(cx, cy);
+    const cardinals = { 0: "N", 90: "E", 180: "S", 270: "W" };
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (let b = 0; b < 360; b += 15) {
+        const ang = (b - heading - 90) * Math.PI / 180;
+        const cos = Math.cos(ang);
+        const sin = Math.sin(ang);
+        if (cardinals[b] !== undefined) {
+            ctx.font = "bold 12px sans-serif";
+            ctx.fillStyle = b === 0 ? "#f85149" : "#e6edf3";
+            ctx.fillText(cardinals[b], cos * ringR, sin * ringR);
+        } else if (b % 45 === 0) {
+            ctx.fillStyle = "#8b949e";
+            ctx.beginPath();
+            ctx.arc(cos * ringR, sin * ringR, 1.5, 0, Math.PI * 2);
+            ctx.fill();
+        } else {
+            ctx.strokeStyle = "#8b949e";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(cos * (ringR - 3), sin * (ringR - 3));
+            ctx.lineTo(cos * (ringR + 3), sin * (ringR + 3));
+            ctx.stroke();
+        }
+    }
+    ctx.restore();
+
+    // Heading bug (yellow triangle at top of ring)
+    ctx.fillStyle = "#d29922";
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - ringR + 6);
+    ctx.lineTo(cx - 5, cy - ringR - 5);
+    ctx.lineTo(cx + 5, cy - ringR - 5);
+    ctx.closePath();
+    ctx.fill();
+
+    // --- Fixed aircraft symbol ---
+    ctx.strokeStyle = "#f0883e";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(cx - 42, cy);
+    ctx.lineTo(cx - 14, cy);
+    ctx.lineTo(cx - 14, cy + 7);
+    ctx.moveTo(cx + 42, cy);
+    ctx.lineTo(cx + 14, cy);
+    ctx.lineTo(cx + 14, cy + 7);
+    ctx.stroke();
+    ctx.fillStyle = "#f0883e";
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (!hasData) {
+        drawNoData(ctx, width, height, "No attitude data");
+    }
+}
+
 function redrawAllPlots() {
     drawAltitudePlot();
     drawGroundTrack();
     drawOrbitDiagram();
+    drawNavball();
 }
 
 // Redraw plots periodically and on resize

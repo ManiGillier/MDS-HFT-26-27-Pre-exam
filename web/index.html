@@ -62,6 +62,31 @@
             </div>
         </section>
 
+        <!-- Attitude / navball -->
+        <section id="attitude-section">
+            <div class="plot-card attitude-card">
+                <h2>Attitude</h2>
+                <div class="attitude-flex">
+                    <canvas id="navball" width="300" height="300"></canvas>
+                    <div class="attitude-readouts">
+                        <div class="stat">
+                            <label>Heading</label>
+                            <value id="a-heading">---</value>
+                            <div class="gauge-sub" id="a-cardinal">---</div>
+                        </div>
+                        <div class="stat">
+                            <label>Pitch</label>
+                            <value id="a-pitch">---</value>
+                        </div>
+                        <div class="stat">
+                            <label>Roll</label>
+                            <value id="a-roll">---</value>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <!-- Secondary gauges -->
         <section id="gauges-secondary">
             <div class="gauge-card small">
