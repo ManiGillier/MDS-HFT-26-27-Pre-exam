@@ -112,11 +112,29 @@ async function loadHistory() {
         const resp = await fetch(`${API_BASE}/telemetry/history?limit=300`);
         if (resp.ok) {
             const data = await resp.json();
-            for (const sample of data.samples) {
-                pushSample(sample);
+            // The WS server sends the latest sample immediately on
+            // connect, and live samples may arrive while this fetch is
+            // in flight. Pushing fetched samples blindly would put newer
+            // samples before older ones (and duplicate the tail) — plots
+            // would draw zigzag lines back through time. Merge instead:
+            // sort by (boot, ut) — unique and monotonic per session —
+            // and drop exact duplicates.
+            const merged = [...history, ...data.samples];
+            merged.sort((a, b) => {
+                const pa = a.payload || {}, pb = b.payload || {};
+                return ((pa.boot || 0) - (pb.boot || 0)) || ((pa.ut || 0) - (pb.ut || 0));
+            });
+            history.length = 0;
+            for (const s of merged) {
+                const p = s.payload || {};
+                const prev = history.length ? history[history.length - 1].payload || {} : null;
+                if (prev && prev.boot === p.boot && prev.ut === p.ut) continue;
+                history.push(s);
             }
-            if (data.samples.length > 0) {
-                const latest = data.samples[data.samples.length - 1];
+            while (history.length > MAX_HISTORY) history.shift();
+
+            if (history.length > 0) {
+                const latest = history[history.length - 1];
                 if (latest.payload) {
                     updateGauges(latest.payload);
                     updateSteeringUI(latest.payload);

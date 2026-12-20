@@ -11,6 +11,12 @@ const history = [];
 var cmdDial = { heading: 90, pitch: 45, roll: 0 };
 
 function pushSample(sample) {
+    // Drop exact duplicates (same boot + universal time): the WS server
+    // re-sends the latest sample on every connect, and a reconnect must
+    // not append a second copy of the tail sample.
+    const p = sample && sample.payload;
+    const last = history.length ? history[history.length - 1].payload : null;
+    if (p && last && p.boot === last.boot && p.ut === last.ut) return;
     history.push(sample);
     if (history.length > MAX_HISTORY) {
         history.shift();
