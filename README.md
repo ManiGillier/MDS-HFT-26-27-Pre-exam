@@ -90,7 +90,9 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
 
 - **Guide buttons** (PROGRADE / RETROGRADE / UP / KILL) send immediately;
   the button matching the executor's current `steering` mode stays
-  highlighted, with a `steering: <mode>` readout.
+  highlighted, with a `steering: <mode>` readout. KILL releases the
+  steering lock entirely (`UNLOCK STEERING` — back to manual control /
+  SAS), so afterwards no button stays lit and the readout shows `NONE`.
 - **Three attitude dials** (heading / pitch / roll) are drag-to-set;
   400 ms after the last change they auto-send
   `GUIDE HEADING <h> <p> <r>` (no SET button). Heading dial is a compass

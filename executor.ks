@@ -84,8 +84,10 @@ FUNCTION handleGuide {
         SET tSteerMode TO "UP".
         PRINT "ACK " + tId.
     } ELSE IF tTarget = "KILL" {
-        LOCK STEERING TO "kill".
-        SET tSteerMode TO "KILL".
+        // Release the steering lock entirely — back to manual
+        // control / SAS. Mode returns to NONE (no lock active).
+        UNLOCK STEERING.
+        SET tSteerMode TO "NONE".
         PRINT "ACK " + tId.
     } ELSE IF tTarget = "HEADING" {
         IF tToks:LENGTH < 5 {

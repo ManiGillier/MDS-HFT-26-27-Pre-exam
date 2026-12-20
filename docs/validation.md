@@ -118,6 +118,7 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
 | Bridge attach with no CPU on menu (`<NONE>`) | PASS after fix — previously falsely reported "Attached" and hung; now raises, reconnect loop retries with backoff until a vessel CPU appears |
 | Live E2E of dial auto-send → ACK → `steering:"HEADING"` | PENDING — vessel splashed (T+183 s) before flight test; bridge is retrying, ready when a ship is loaded |
 | Visual check of prograde/retrograde marker positions + roll sign vs stock navball | PENDING — needs in-flight comparison |
+| `GUIDE KILL` changed to `UNLOCK STEERING.` (was `LOCK STEERING TO "kill"`) so manual control returns; mode → `NONE` | DEPLOYED to archive (`Ships/Script/executor.ks`), takes effect on next CPU boot — in-game ACK + unlock behavior PENDING |
 
 ## 5. Known limitations (honest list)
 

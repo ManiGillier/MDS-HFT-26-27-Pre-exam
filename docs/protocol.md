@@ -38,7 +38,7 @@ them via `TERMINAL:INPUT` (buffered, non-blocking `HASCHAR`/`GETCHAR`).
 | `GUIDE <id> PROGRADE` | `LOCK STEERING TO PROGRADE.` | state |
 | `GUIDE <id> RETROGRADE` | `LOCK STEERING TO RETROGRADE.` | state |
 | `GUIDE <id> UP` | `LOCK STEERING TO UP.` | state |
-| `GUIDE <id> KILL` | `LOCK STEERING TO "kill".` | state |
+| `GUIDE <id> KILL` | `UNLOCK STEERING.` — releases the steering lock entirely (manual control / SAS); steering mode → `NONE` | state |
 | `GUIDE <id> HEADING <h> <p> [<r>]` | `LOCK STEERING TO HEADING(h, p)` or `HEADING(h, p, r)` when roll present — h clamped [0,360], p clamped [-10,90], r clamped [-180,180] | state |
 | `THROTTLE <id> <v>` | `LOCK THROTTLE TO v` — v clamped [0,1] | state |
 
