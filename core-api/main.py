@@ -1,17 +1,23 @@
 """
 KMC core-api — FastAPI backend.
 
-Telemetry-only milestone:
+Telemetry + command outbox (Pattern A — durable outbox + idempotent
+delivery, PLAN.md section 5):
 - POST /api/telemetry       — ingest from bridge
 - GET  /api/telemetry/latest — most recent sample
 - GET  /api/telemetry/history — recent samples (for trajectory plots)
-- GET  /api/health           — health check
-- GET  /api/stats            — ingestion stats
-- WS   /ws/telemetry         — live broadcast to frontend
-
-The outbox/dispatcher (Pattern A) comes in milestone 2.
+- POST /api/telemetry/reset — clear all telemetry (manual)
+- POST /api/commands        — enqueue a command (outbox)
+- GET  /api/commands        — list outbox rows
+- GET  /api/bridge/poll     — bridge heartbeat + pick up SENT commands
+- POST /api/bridge/ack      — bridge reports ACK/NAK from the executor
+- GET  /api/health          — health check
+- GET  /api/stats           — ingestion + command stats
+- WS   /ws/telemetry        — live broadcast to frontend (telemetry,
+                              resets, command transitions)
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -24,6 +30,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import db
+from dispatcher import Dispatcher
 
 logging.basicConfig(
     level=logging.INFO,
@@ -50,14 +57,60 @@ stats = {
     "bridge_posts": 0,
 }
 
+# Command dispatcher (Pattern A outbox state machine)
+dispatcher = Dispatcher(store=db)
+
+
+def build_line(row: dict) -> str:
+    """Build the terminal order line for a command row: <VERB> <id> [args]."""
+    verb = row["verb"]
+    sid = row["short_id"]
+    p = row["payload"] or {}
+    if verb in ("STAGE", "ABORT"):
+        return f"{verb} {sid}"
+    if verb == "GUIDE":
+        target = p.get("target", "")
+        if target == "HEADING":
+            h = p.get("heading", 0)
+            pi = p.get("pitch", 0)
+            h = int(h) if float(h).is_integer() else h
+            pi = int(pi) if float(pi).is_integer() else pi
+            return f"GUIDE {sid} HEADING {h} {pi}"
+        return f"GUIDE {sid} {target}"
+    if verb == "THROTTLE":
+        v = p.get("value", 0)
+        v = int(v) if float(v).is_integer() else v
+        return f"THROTTLE {sid} {v}"
+    return f"{verb} {sid}"
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     log.info("Starting core-api, session_id=%s", SESSION_ID)
     db.init_pool()
+    # Recovery: rows stuck in SENT from a previous run return to PENDING.
+    recovered = db.cmd_recover_sent()
+    if recovered:
+        log.info("Recovered %d SENT rows to PENDING on startup", len(recovered))
+    task = asyncio.create_task(dispatcher_loop())
     yield
+    task.cancel()
     db.close_pool()
     log.info("core-api shutdown")
+
+
+async def dispatcher_loop() -> None:
+    """Background task: run the outbox state machine every 500 ms."""
+    while True:
+        try:
+            events = dispatcher.tick()
+            for ev in events:
+                await broadcast_to_ws({"type": "command", **ev})
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.error("Dispatcher error: %s", e, exc_info=True)
+        await asyncio.sleep(0.5)
 
 
 app = FastAPI(
@@ -141,7 +194,20 @@ def get_stats():
         db_stats = db.get_stats()
     except Exception as e:
         db_stats = {"error": str(e)}
-    return {**stats, **db_stats, "session_id": SESSION_ID}
+    cmd_stats = {}
+    try:
+        cmd_stats = db.cmd_stats()
+    except Exception as e:
+        cmd_stats = {"error": str(e)}
+    return {
+        **stats,
+        **db_stats,
+        **dispatcher.counters,
+        "commands": cmd_stats,
+        "bridge_alive": dispatcher.bridge_alive(),
+        "game_connected": dispatcher.game_connected,
+        "session_id": SESSION_ID,
+    }
 
 
 @app.post("/api/telemetry", response_model=TelemetryResponse)
@@ -239,6 +305,109 @@ async def manual_reset():
     await broadcast_to_ws({"type": "reset", "boot_id": "manual"})
     log.info("Manual reset: cleared %d samples", deleted)
     return {"status": "ok", "deleted": deleted}
+
+
+# ---- Command outbox (Pattern A) ----
+
+GUIDE_TARGETS = {"PROGRADE", "RETROGRADE", "UP", "KILL", "HEADING"}
+
+
+class CommandRequest(BaseModel):
+    """Request to enqueue a command. Validation per PLAN.md 4.3."""
+    verb: str
+    target: str | None = None       # GUIDE: PROGRADE|RETROGRADE|UP|KILL|HEADING
+    heading: float | None = None    # GUIDE HEADING: compass 0-360
+    pitch: float | None = None      # GUIDE HEADING: pitch, clamped [-10, 90]
+    value: float | None = None      # THROTTLE: 0..1
+
+
+class AckRequest(BaseModel):
+    """ACK/NAK report from the bridge."""
+    short_id: str
+    dup: bool = False               # executor deduped a redelivery
+    nak: str | None = None          # NAK reason (empty = ACK)
+
+
+@app.post("/api/commands")
+async def enqueue_command(req: CommandRequest):
+    """Enqueue a command in the outbox (status PENDING).
+
+    The dispatcher delivers it when the bridge reports the game link up.
+    """
+    verb = req.verb.upper()
+    payload: dict = {}
+
+    if verb in ("STAGE", "ABORT"):
+        cmd_class = "event"
+    elif verb == "GUIDE":
+        cmd_class = "state"
+        target = (req.target or "").upper()
+        if target not in GUIDE_TARGETS:
+            raise HTTPException(400, f"GUIDE target must be one of {sorted(GUIDE_TARGETS)}")
+        payload["target"] = target
+        if target == "HEADING":
+            if req.heading is None or req.pitch is None:
+                raise HTTPException(400, "GUIDE HEADING requires heading and pitch")
+            h = min(max(req.heading, 0.0), 360.0)
+            p = min(max(req.pitch, -10.0), 90.0)
+            payload["heading"] = h
+            payload["pitch"] = p
+    elif verb == "THROTTLE":
+        cmd_class = "state"
+        if req.value is None:
+            raise HTTPException(400, "THROTTLE requires value")
+        payload["value"] = min(max(req.value, 0.0), 1.0)
+    else:
+        raise HTTPException(400, f"Unknown verb {verb!r} (STAGE|ABORT|GUIDE|THROTTLE)")
+
+    short_id = uuid.uuid4().hex[:8]
+    row = db.cmd_insert(short_id, verb, payload, cmd_class)
+    log.info("Enqueued %s %s (%s)", verb, short_id, cmd_class)
+    await broadcast_to_ws({"type": "command", "event": "enqueued", "command": row})
+    return row
+
+
+@app.get("/api/commands")
+def list_commands(limit: int = 50):
+    """List outbox rows, newest first."""
+    limit = min(max(limit, 1), 500)
+    rows = db.cmd_list(limit)
+    return {"commands": rows, "count": len(rows)}
+
+
+@app.get("/api/bridge/poll")
+async def bridge_poll(game_connected: bool = False):
+    """Bridge heartbeat + pickup point for SENT commands.
+
+    The bridge polls every ~300 ms. game_connected reports whether the
+    telnet link is attached AND telemetry is flowing (executor running).
+    Returns SENT rows with the exact order line to type.
+    """
+    dispatcher.note_poll(game_connected)
+    rows = db.cmd_sent_rows()
+    return {
+        "commands": [
+            {
+                "short_id": r["short_id"],
+                "attempts": r["attempts"],
+                "line": build_line(r),
+            }
+            for r in rows
+        ],
+    }
+
+
+@app.post("/api/bridge/ack")
+async def bridge_ack(req: AckRequest):
+    """Bridge reports an ACK or NAK from the executor."""
+    if req.nak:
+        ev = dispatcher.handle_nak(req.short_id, req.nak)
+    else:
+        ev = dispatcher.handle_ack(req.short_id, dup=req.dup)
+    if ev is None:
+        raise HTTPException(404, f"command {req.short_id} not in SENT status")
+    await broadcast_to_ws({"type": "command", **ev})
+    return {"status": "ok", "event": ev["event"]}
 
 
 @app.websocket("/ws/telemetry")

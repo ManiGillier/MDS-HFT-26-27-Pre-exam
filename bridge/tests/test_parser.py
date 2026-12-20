@@ -173,6 +173,99 @@ def test_parser_stats():
     assert asm.stats.noise_lines >= 1
 
 
+def test_ack_dup_flag():
+    """ACK <id> DUP is parsed with the dup flag (executor dedup signal)."""
+    asm = LineAssembler()
+    lines = asm.feed(b"ACK aa00000a DUP\n")
+    acks = [l for l in lines if l.is_ack]
+    assert len(acks) == 1
+    assert acks[0].ack_id == "aa00000a"
+    assert acks[0].ack_dup is True
+
+
+def test_ack_without_dup_flag():
+    """Plain ACK has dup=False."""
+    asm = LineAssembler()
+    lines = asm.feed(b"ACK aa00000b\n")
+    acks = [l for l in lines if l.is_ack]
+    assert len(acks) == 1
+    assert acks[0].ack_dup is False
+
+
+def test_ack_glued_to_noise_via_cursor_move():
+    """ACK preceded by a cursor move (not CR/LF) is still detected.
+
+    kOS positions text with CSI cursor moves; the split pattern must
+    treat any CSI sequence as a line separator.
+    """
+    asm = LineAssembler()
+    lines = asm.feed(b"some noise\x1b[5;1HACK bb000001\x1b[6;1Hmore noise\n")
+    acks = [l for l in lines if l.is_ack]
+    assert len(acks) == 1, f"expected 1 ACK, got {len(acks)}: {[l.clean for l in lines]}"
+    assert acks[0].ack_id == "bb000001"
+
+
+def test_ack_glued_after_echo():
+    """ACK following typed-command echo on separate cursor rows."""
+    asm = LineAssembler()
+    # Echo of typed command, then executor's ACK on the next row
+    data = b"ABORT cc000001\x1b[10;1HACK cc000001\r\n"
+    lines = asm.feed(data)
+    acks = [l for l in lines if l.is_ack]
+    assert len(acks) == 1
+    assert acks[0].ack_id == "cc000001"
+    assert acks[0].ack_dup is False
+
+
+def test_ack_split_across_feeds():
+    """ACK split across two TCP segments reassembles via the buffer."""
+    asm = LineAssembler()
+    lines1 = asm.feed(b"ACK dd00000")
+    acks1 = [l for l in lines1 if l.is_ack]
+    assert len(acks1) == 0  # partial — not yet emitted
+    lines2 = asm.feed(b"1\n")
+    acks2 = [l for l in lines2 if l.is_ack]
+    assert len(acks2) == 1
+    assert acks2[0].ack_id == "dd000001"
+
+
+def test_ack_invalid_id_rejected():
+    """ACK with a non-8-hex id is not parsed (partial glue protection)."""
+    asm = LineAssembler()
+    lines = asm.feed(b"ACK abc\n")  # too short
+    acks = [l for l in lines if l.is_ack]
+    assert len(acks) == 0
+    lines = asm.feed(b"ACK zzzzzzzzzzzzzzzzz\n")  # not hex
+    acks = [l for l in lines if l.is_ack]
+    assert len(acks) == 0
+
+
+def test_nak_question_mark_id():
+    """NAK ? <reason> (unparseable line) is accepted."""
+    asm = LineAssembler()
+    lines = asm.feed(b"NAK ? badline\n")
+    naks = [l for l in lines if l.is_nak]
+    assert len(naks) == 1
+    assert naks[0].nak_id == "?"
+    assert naks[0].nak_reason == "badline"
+
+
+def test_ack_interleaved_with_telemetry():
+    """ACK between two telemetry frames is extracted exactly once."""
+    asm = LineAssembler()
+    data = (
+        b"<<< {\"ut\":1.0,\"met\":0.0} >>>\r\n"
+        b"ACK ee000001\r\n"
+        b"<<< {\"ut\":2.0,\"met\":1.0} >>>\r\n"
+    )
+    lines = asm.feed(data)
+    telems = [l for l in lines if l.is_telemetry]
+    acks = [l for l in lines if l.is_ack]
+    assert len(telems) == 2
+    assert len(acks) == 1
+    assert acks[0].ack_id == "ee000001"
+
+
 if __name__ == "__main__":
     # Run tests manually
     import traceback

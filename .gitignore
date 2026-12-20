@@ -12,3 +12,15 @@ build/
 Thumbs.db
 *.log
 node_modules/
+
+# Test artifacts
+scripts/*_output.txt
+scripts/*_analysis.txt
+scripts/*_context.txt
+scripts/*_events.txt
+scripts/*_tail.txt
+scripts/*_summary.txt
+scripts/*_clean.txt
+scripts/*.bin
+bridge/probe_output.txt
+bridge/menu_check.txt

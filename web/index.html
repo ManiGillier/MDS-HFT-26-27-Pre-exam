@@ -87,6 +87,54 @@
             </div>
         </section>
 
+        <!-- Commands (milestone 2) -->
+        <section id="commands-section">
+            <div class="plot-card">
+                <h2>Commands</h2>
+                <div class="cmd-row">
+                    <button id="btn-stage" class="cmd-btn cmd-event">STAGE</button>
+                    <button id="btn-abort" class="cmd-btn cmd-abort">ABORT</button>
+                    <span class="cmd-sep"></span>
+                    <button class="cmd-btn cmd-guide" data-target="PROGRADE">PROGRADE</button>
+                    <button class="cmd-btn cmd-guide" data-target="RETROGRADE">RETROGRADE</button>
+                    <button class="cmd-btn cmd-guide" data-target="UP">UP</button>
+                    <button class="cmd-btn cmd-guide" data-target="KILL">KILL</button>
+                </div>
+                <div class="cmd-row">
+                    <label class="cmd-label">HEADING</label>
+                    <input id="in-heading" type="number" min="0" max="360" step="1" value="90" class="cmd-input">
+                    <label class="cmd-label">PITCH</label>
+                    <input id="in-pitch" type="number" min="-10" max="90" step="1" value="45" class="cmd-input">
+                    <button id="btn-heading" class="cmd-btn cmd-guide">SET HEADING</button>
+                    <span class="cmd-sep"></span>
+                    <label class="cmd-label">THROTTLE</label>
+                    <input id="in-throttle" type="range" min="0" max="100" step="5" value="0" class="cmd-slider">
+                    <span id="lbl-throttle" class="cmd-value">0%</span>
+                    <button id="btn-throttle" class="cmd-btn cmd-guide">SET</button>
+                </div>
+                <div id="cmd-console" class="cmd-console"></div>
+            </div>
+        </section>
+
+        <!-- Outbox (Pattern A window) -->
+        <section id="outbox-section">
+            <div class="plot-card">
+                <h2>Outbox <span class="subtitle">durable outbox + idempotent delivery</span></h2>
+                <div id="outbox-stats" class="outbox-stats">---</div>
+                <table class="outbox-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th><th>Verb</th><th>Args</th><th>Class</th>
+                            <th>Status</th><th>Attempts</th><th>Updated</th>
+                        </tr>
+                    </thead>
+                    <tbody id="outbox-body">
+                        <tr><td colspan="7" class="outbox-empty">No commands yet</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
         <!-- Secondary gauges -->
         <section id="gauges-secondary">
             <div class="gauge-card small">

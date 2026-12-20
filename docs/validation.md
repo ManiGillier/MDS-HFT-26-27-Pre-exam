@@ -1,127 +1,117 @@
-# In-Game Validation — KMC Telemetry Milestone
+# In-game validation record
 
-**Date:** _to fill in_
-**kOS version:** _to fill in_
-**KSP version:** _to fill in_
-**Validator:** _to fill in_
+All results below were produced on the author's PC with **KSP 1 +
+kOS v1.6.0.1** (vessel `test`, CPU tag `CX-4181`, telnet on
+`127.0.0.1:5410`). Commands were driven over telnet by the helper
+scripts in `scripts/`; the human operated the game (launch, reboot,
+scene changes) and confirmed physical effects on screen.
 
-## Prerequisites
+## 1. Telnet transport
 
-- [ ] KSP 1 installed with kOS mod
-- [ ] Vessel with a kOS CPU (any probe core or the dedicated kOS CPU part)
-- [ ] `executor.ks` copied to the vessel's kOS volume
-- [ ] "Simulate in Background" = ON (main menu → General settings)
-- [ ] Telnet server enabled (app launcher → Telnet button, or `SET CONFIG:TELNET TO TRUE.`)
+| Check | Result |
+|---|---|
+| Connect + attach menu navigation | PASS — send CPU number + CR after the menu `>` prompt; typing early yields "Garbled selection" |
+| IAC negotiation | PASS — answer/filter DO/DONT/WILL/WONT; dedup repeated pairs (kOS re-sends IAC WILL ECHO) |
+| Idle detach | kOS detaches idle clients after ~12 s; fixed by IAC NOP (`FF F1`) keepalive every 5 s |
+| Break a running script remotely | PASS — IAC IP (`FF F4`, telnet Interrupt Process = Ctrl-C) prints `Program aborted.` and returns to the interpreter; also flushes typed-ahead input |
+| Clone mode | Multiple clients per CPU share screen/keyboard — avoid probing while the bridge is attached |
+| CR-only input | kOS Return key is `0x0D` only (CR+LF garbles menu input) |
 
-## Setup
+## 2. Executor telemetry (milestone 1)
 
-1. Copy `executor.ks` to your KSP installation's `Ships/Script/` folder
-   (this is the shared archive volume accessible from all vessels).
-2. Launch KSP, load your vessel.
-3. Open the kOS terminal on the vessel's CPU.
-4. If the script is in the archive: `COPY executor FROM archive.` then `RUN executor.`
-   Or if already on the volume: `RUN executor.`
-5. Enable telnet: click the Telnet button on the kOS app launcher panel.
+| Check | Result |
+|---|---|
+| Telemetry frames `<<< {json} >>>` at ~1 Hz | PASS — parsed cleanly out of the XTERM stream (cursor moves, mid-JSON wraps) |
+| All schema fields | PASS — see README field table; `SHIP:SENSORS:ACC` absent without an accelerometer part, so G-force is computed from thrust/mass |
+| Attitude (pitch/heading/roll from `SHIP:FACING` + vector math) | PASS — pad state verified: `pitch=90, heading=0, roll=0`; navball renders live |
+| Delta-v per stage | PASS — `SHIP:DELTAV:CURRENT`, `STAGE:DELTAV:CURRENT`, `SHIP:DELTAV:VACUUM` |
+| Real flights | PASS — reached SUB_ORBITAL at 126.8 km, then ORBITING; 889+ samples stored |
 
-## Validation Steps
+Kerboscript pitfalls found and fixed (recorded for future edits):
 
-### Step 1: Telnet connectivity
+- Quotes escape by **doubling** (`""`), not backslash.
+- Builtin names are reserved (`status`, `apo`, `peri`, `lat`, `lon`,
+  `alt`, `q`, `f`, …) — all executor variables use a `t` prefix and
+  helper functions avoid builtin names.
+- `LOCK`/`SET` inside a function create **global** scope — locks made
+  in `handleLine` persist after it returns (verified via docs +
+  in-game throttle lock test).
+- CPU reboot wipes the vessel volume — `boot.ks` re-copies
+  `executor.ks` from the archive on every boot.
 
-```bash
-python scripts/telnet-probe.py --host 127.0.0.1 --port 5410
+## 3. Boot script + reset on start
+
+| Check | Result |
+|---|---|
+| `boot.ks` on volume + `SET CORE:BOOTFILENAME TO "boot.ks".` | PASS — verified via `PRINT CORE:BOOTFILENAME.` → `boot.ks` |
+| Auto-start on CPU reboot | PASS — executor restarted by itself after in-game reboot (new `boot` id in telemetry) |
+| Boot id in every frame | PASS — `"boot":<ut at script start>` present in all frames |
+| Auto-reset on boot change | PASS — core-api log: `New boot detected (4767551 -> 4767335). Cleared 0 samples.` (0 because a manual reset had just emptied the DB); dashboard receives `{"type":"reset"}` and clears history |
+| Manual reset | PASS — `POST /api/telemetry/reset` cleared 4573 samples |
+| Reset survives core-api restart | PASS — boot id persisted in Postgres `meta` table |
+
+## 4. Command path (milestone 2)
+
+### 4.1 Kerboscript constructs (parse test `scripts/t_parse.ks`, run in-game)
+
+```
+split_len=2  split_0=STAGE  split_1=abc123  upper=STAGE
+num_int=90  num_dec=0.5  num_neg=-10  num_bad=-999
+dedup_seen=yes  dedup_other=no  after_remove_len=0  substr=abc
+PARSE TEST DONE
 ```
 
-- [ ] Connection succeeds (no "FAILED to connect")
-- [ ] Attach menu appears listing the vessel's CPU
-- [ ] CPU selection works (type the number, press Enter)
+All PASS: `SPLIT` returns a List, `TONUMBER(default)` parses
+int/decimal/negative and falls back on error, List `INDEXOF`/`REMOVE`,
+`SUBSTRING`, `TOUPPER`. Compile-only checks passed: `STAGE.` inside a
+function, `LOCK` inside a function, `ELSE IF` chains.
 
-**Notes:** _
+### 4.2 Command tests (typed via telnet into the running executor v0.2)
 
-### Step 2: Executor starts
+| Order line | Expected | Got |
+|---|---|---|
+| `GUIDE aa000001 KILL` | ACK | `ACK aa000001` PASS |
+| `GUIDE aa000002 UP` | ACK | `ACK aa000002` PASS |
+| `GUIDE aa000003 HEADING 0 90` | ACK | `ACK aa000003` PASS |
+| `GUIDE aa000004 HEADING 0 95` | ACK (pitch clamped 95→90) | `ACK aa000004` PASS |
+| `THROTTLE aa000005 0.05` | ACK + throttle lock | `ACK aa000005`; telemetry `throttle` went `0…0, 0.05, 0.05, 0.05, 0…0` PASS |
+| `THROTTLE aa000006 0` | ACK | `ACK aa000006` PASS |
+| `BOGUS aa000007` | NAK | `NAK aa000007 badverb` PASS |
+| `GUIDE aa000008` | NAK | `NAK aa000008 badargs` PASS |
+| `THROTTLE aa000009 xyz` | NAK | `NAK aa000009 badnum` PASS |
+| `ABORT aa00000a` | ACK | `ACK aa00000a` PASS |
+| `ABORT aa00000a` (duplicate) | ACK DUP (dedup) | `ACK aa00000a DUP` PASS |
 
-- [ ] After attaching, `run executor.` is accepted
-- [ ] "KMC executor v0.1 — telemetry only" appears in the terminal
-- [ ] No script errors (red text in kOS terminal)
+11/11 PASS. Thrust stayed 0 throughout (no active engine) — pad-safe.
 
-**Notes:** _
+### 4.3 Full stack end-to-end (UI API → outbox → bridge → executor → ACK)
 
-### Step 3: Telemetry frames arrive
+| Scenario | Result |
+|---|---|
+| Enqueue `GUIDE UP` via `POST /api/commands` | PASS — `Enqueued` → `Dispatching (attempt 1)` → bridge `Typing order: 'GUIDE 4b66a837 UP'` → `ACK: 4b66a837` → row `ACKED` in ~0.9 s |
+| Queue 2 commands while bridge stopped | PASS — both stayed `PENDING`, `bridge_alive=False` detected after 10 s stale |
+| Restart bridge | PASS — both redelivered (attempt 2), typed **in order**, both `ACKED` |
+| Simulated ACK loss (row reset to PENDING) | PASS — redelivery typed, executor returned `ACK <id> DUP`, `deduped_at_executor=1`, row `ACKED` — **exactly one effect across two deliveries** |
+| WS command events | PASS — raw-socket WS client received `enqueued → sent → acked` live (the exact path the dashboard uses) |
 
-- [ ] `<<< {json} >>>` lines appear at ~1 Hz
-- [ ] Probe shows `[TELEM #N]` lines with parsed values
-- [ ] No `[GARBLED]` lines
+### 4.4 Automated tests
 
-**Notes:** _
+| Suite | Result |
+|---|---|
+| `bridge/tests/test_parser.py` | 25/25 PASS — incl. ACK/NAK parsing, `DUP` flag, ACK glued to noise via cursor moves, ACK split across TCP segments, invalid-id rejection, ACK interleaved between telemetry frames (regression test for an inter-frame swallowing bug found during milestone 2) |
+| `core-api/test_dispatcher.py` | 8/8 PASS — PENDING→SENT→ACKED, one-in-flight, ACK timeout → backoff → redelivery, max attempts → FAILED, bridge stale → SENT recovery, game offline → no dispatch + ordered flush, NAK → retry → FAILED, dup ACK counter, unknown ACK/NAK ignored |
 
-### Step 4: Field-by-field verification
+## 5. Known limitations (honest list)
 
-Check each field in the telemetry JSON against the kOS terminal:
-
-| Field | kOS suffix used | Expected | Actual | OK? |
-|---|---|---|---|---|
-| `ut` | `TIME:SECONDS` | universal time | | [ ] |
-| `met` | `TIME:SECONDS - missionStart` | seconds since script start | | [ ] |
-| `alt_asl` | `SHIP:ALTITUDE` | matches altimeter | | [ ] |
-| `alt_agl` | `ALT:RADAR` | matches radar altimeter | | [ ] |
-| `vel_orbit` | `SHIP:VELOCITY:ORBIT:MAG` | matches orbital velocity | | [ ] |
-| `vel_surface` | `SHIP:VELOCITY:SURFACE:MAG` | matches surface velocity | | [ ] |
-| `vel_vert` | `SHIP:VERTICALSPEED` | matches vertical speed | | [ ] |
-| `apo` | `SHIP:ORBIT:APOAPSIS` | matches orbit display | | [ ] |
-| `peri` | `SHIP:ORBIT:PERIAPSIS` | matches orbit display | | [ ] |
-| `incl` | `SHIP:ORBIT:INCLINATION` | matches orbit display | | [ ] |
-| `ecc` | `SHIP:ORBIT:ECCENTRICITY` | matches orbit display | | [ ] |
-| `lat` | `SHIP:LATITUDE` | matches lat display | | [ ] |
-| `lon` | `SHIP:LONGITUDE` | matches lon display | | [ ] |
-| `throttle` | `THROTTLE` | 0..1 | | [ ] |
-| `stage` | `STAGE:NUMBER` | matches stage display | | [ ] |
-| `status` | `SHIP:STATUS` | LANDED/FLYING/ORBITING/etc | | [ ] |
-| `mass` | `SHIP:MASS` | metric tons | | [ ] |
-| `thrust` | `SHIP:THRUST` | kN | | [ ] |
-| `q` | `SHIP:Q` | dynamic pressure | | [ ] |
-| `dv_total` | `SHIP:DELTAV:CURRENT` | matches stage dV display | | [ ] |
-| `dv_stage` | `STAGE:DELTAV:CURRENT` | matches current stage dV | | [ ] |
-| `dv_total_vac` | `SHIP:DELTAV:VACUUM` | vacuum dV | | [ ] |
-| `fuel` | `STAGE:RESOURCESLEX["LiquidFuel"]:AMOUNT` | matches fuel gauge | | [ ] |
-| `fuel_max` | `STAGE:RESOURCESLEX["LiquidFuel"]:CAPACITY` | | | [ ] |
-| `oxidizer` | `STAGE:RESOURCESLEX["Oxidizer"]:AMOUNT` | | | [ ] |
-| `solid_fuel` | `STAGE:RESOURCESLEX["SolidFuel"]:AMOUNT` | | | [ ] |
-| `g_force` | `SHIP:SENSORS:ACC:MAG / 9.81` | ~1 on pad, higher under thrust | | [ ] |
-| `has_atm` | `SHIP:BODY:ATM:EXISTS` | True on Kerbin | | [ ] |
-
-### Step 5: Edge cases
-
-- [ ] **Landed/prelaunch:** `apo` and `peri` should be -1 (no orbit)
-- [ ] **Sub-orbital flight:** `apo`/`peri` may be negative or missing
-- [ ] **In orbit:** `apo`/`peri`/`incl`/`ecc` all populated
-- [ ] **Stage with no liquid fuel** (e.g., solid-only): `fuel`=0, no crash
-- [ ] **Stage with solid fuel:** `solid_fuel` populated
-
-### Step 6: Full stack test (Docker)
-
-```bash
-docker compose up --build
-```
-
-- [ ] All 4 containers start (db, core-api, bridge, web)
-- [ ] Bridge connects to game via `host.docker.internal:5410`
-- [ ] Telemetry flows: game → bridge → core-api → Postgres
-- [ ] Dashboard at http://localhost:8080 shows live data
-- [ ] WebSocket connection establishes (status shows "Live")
-- [ ] Trajectory plots render
-- [ ] Orbit diagram renders (when in orbit)
-
-## Results Summary
-
-**Overall:** [ ] PASS / [ ] PARTIAL / [ ] FAIL
-
-**Fields that failed or need fixing:**
-_
-
-**Garbled line rate:** _ (target: <5%)
-
-**Maximum reliable line length observed:** _ characters
-
-**IPU usage:** [ ] Default (200) is fine / [ ] Raised to: _
-
-**Notes for executor.ks fixes:**
-_
+- Command channel latency: ~1 s round trip (typing pace + 1 char/frame
+  executor read + poll interval). Fine for staging/guidance, not for
+  fast loops.
+- At high time warp the executor's frame rate (and thus input read
+  rate) drops; commands should be sent at low warp.
+- The executor's steering/throttle locks override manual stick input
+  while active; break the script (Ctrl-C) or send `GUIDE KILL` +
+  `THROTTLE 0` to release control.
+- Roll sign convention assumed positive = right wing down; verified
+  only at pad state (roll=0) so far — confirm in flight.
+- Single vessel, single CPU (plan decision; a two-CPU split was
+  considered and rejected in favor of the plan's single-executor design).

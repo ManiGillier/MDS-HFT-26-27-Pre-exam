@@ -4,13 +4,17 @@
 **Course:** Modern Distributed Systems, HFT Stuttgart, WS 2026/27
 **Team:** _GitHub handle only_
 
-Live telemetry dashboard for Kerbal Space Program 1 vessels running kOS.
-A Kerboscript executor on the vessel's CPU prints telemetry over kOS's
-built-in telnet server; a Python bridge parses the terminal stream and
-forwards it to a FastAPI backend; a vanilla JS dashboard renders it live.
+Live telemetry dashboard + command control for Kerbal Space Program 1
+vessels running kOS. A Kerboscript executor on the vessel's CPU prints
+telemetry over kOS's built-in telnet server and executes order lines
+typed into its terminal input; a Python bridge parses the terminal
+stream, forwards telemetry, and types commands; a FastAPI backend runs
+a durable outbox with idempotent delivery (Pattern A); a vanilla JS
+dashboard renders everything live.
 
-**Current milestone: telemetry only.** Command delivery (durable outbox +
-idempotent consumer) is milestone 2.
+**Current milestone: 2 — telemetry + durable outbox + idempotent
+command delivery (STAGE / ABORT / GUIDE / THROTTLE), validated
+end-to-end with the real game.** Chaos mode is milestone 3.
 
 ## One command
 
@@ -44,11 +48,43 @@ Then open **http://localhost:8080** for the dashboard.
 
 | Service | Technology | Port | Responsibility |
 |---|---|---|---|
-| `executor.ks` | Kerboscript | — | Prints telemetry JSON at ~1 Hz on the vessel's kOS CPU |
-| `bridge` | Python 3.13 (stdlib only) | — | Telnet client: attach, parse stream, POST telemetry |
-| `core-api` | Python 3.13 / FastAPI | 8000 | Telemetry ingestion → Postgres, WebSocket broadcast |
-| `db` | PostgreSQL 16 | internal | Telemetry time series storage |
+| `executor.ks` + `boot.ks` | Kerboscript | — | Telemetry JSON at ~1 Hz + order execution via `TERMINAL:INPUT` (ACK/NAK, dedup); auto-starts on CPU boot |
+| `bridge` | Python 3.13 (stdlib only) | — | Telnet client: attach, parse stream, POST telemetry; polls core-api for SENT commands, types order lines, reports ACK/NAK |
+| `core-api` | Python 3.13 / FastAPI | 8000 | Telemetry ingestion → Postgres, command outbox + dispatcher state machine, WebSocket broadcast |
+| `db` | PostgreSQL 16 | internal | Telemetry time series + command outbox + meta (boot id) |
 | `web` | Python 3.13 (stdlib) + vanilla JS | 8080 | Static dashboard + /api reverse proxy |
+
+## Command path (Pattern A — durable outbox + idempotent delivery)
+
+```text
+UI button ──► POST /api/commands ──► commands table (PENDING)
+                                         │ dispatcher (500 ms tick)
+                                         ▼ (bridge heartbeat + game link up)
+                                     SENT ──► GET /api/bridge/poll ──► bridge
+                                         │                        │ types
+                                         │                        ▼ telnet
+                                         │                   executor.ks
+                                         │                   (TERMINAL:INPUT,
+                                         │                    dedup list)
+                                         │                        │ PRINT
+                                         │                        ▼
+                                     ACKED ◄── POST /api/bridge/ack ◄── bridge parses
+                                         │
+                    ACK timeout 5 s / NAK / bridge loss ──► PENDING (backoff
+                    1s,2s,4s… cap 30 s, max 5 attempts ──► FAILED)
+```
+
+- **At-least-once delivery**: a command may be typed more than once
+  (ACK lost, bridge crash, timeout). Rows stuck in SENT return to
+  PENDING on core-api/bridge restart.
+- **Exactly-once effect for event verbs** (STAGE/ABORT): the executor
+  keeps a 32-entry cmdId dedup list; a redelivered id is not re-executed
+  and gets `ACK <id> DUP`. State verbs (GUIDE/THROTTLE) are idempotent
+  by nature (re-applying the same lock is harmless).
+- **Offline queueing**: while the bridge or game link is down, rows
+  stay PENDING and flush in order when the link returns.
+- Order line format typed into the terminal: `<VERB> <cmdId> [args]`
+  (cmdId = 8 hex chars). See [docs/protocol.md](docs/protocol.md).
 
 ## Telemetry fields
 
@@ -80,7 +116,9 @@ All suffixes verified against the KSP-KOS/KOS `develop` branch documentation.
 | `fuel` / `fuel_max` | `STAGE:RESOURCESLEX["LiquidFuel"]` | units |
 | `oxidizer` / `oxidizer_max` | `STAGE:RESOURCESLEX["Oxidizer"]` | units |
 | `solid_fuel` / `solid_fuel_max` | `STAGE:RESOURCESLEX["SolidFuel"]` | units |
-| `g_force` | `SHIP:SENSORS:ACC:MAG / 9.81` | g |
+| `g_force` | thrust / (mass × 9.81) — thrust-only G (no ACC sensor needed) | g |
+| `pitch` / `heading` / `roll` | `SHIP:FACING` + vector math (`VANG`/`VXCL`/`VDOT`/`VCRS`) | deg |
+| `boot` | `TIME:SECONDS` at script start (rounded) — unique per executor start | s |
 | `has_atm` | `SHIP:BODY:ATM:EXISTS` | bool |
 
 ## Prerequisites
@@ -107,29 +145,37 @@ python scripts/telnet-probe.py
 ```
 kmc/
 ├── compose.yaml              # one-command start
-├── executor.ks               # Kerboscript telemetry producer (runs in-game)
-├── bridge/                   # telnet → core-api
+├── executor.ks               # telemetry + command executor (runs in-game)
+├── boot.ks                   # auto-start on CPU boot (CORE:BOOTFILENAME)
+├── bridge/                   # telnet ↔ core-api
 │   ├── Dockerfile
 │   ├── telnet_client.py      # minimal telnet (IAC, XTERM, NAWS)
-│   ├── parser.py             # escape stripping + sentinel framing
-│   ├── bridge.py             # main service
-│   └── tests/test_parser.py  # 17 unit tests
+│   ├── parser.py             # escape stripping + sentinel framing + ACK/NAK
+│   ├── bridge.py             # main service (telemetry fwd + command poll/type)
+│   └── tests/test_parser.py  # 25 unit tests
 ├── core-api/                 # FastAPI backend
 │   ├── Dockerfile
-│   ├── main.py               # REST + WebSocket
-│   ├── db.py                 # Postgres access
-│   └── schema.sql            # telemetry table
+│   ├── main.py               # REST + WebSocket + dispatcher task
+│   ├── db.py                 # Postgres access (telemetry + outbox + meta)
+│   ├── dispatcher.py         # outbox state machine (store-duck-typed)
+│   ├── test_dispatcher.py    # 8 state-machine tests (fake store)
+│   └── schema.sql            # telemetry + commands + meta tables
 ├── web/                      # dashboard
 │   ├── Dockerfile
 │   ├── server.py             # static + /api proxy
 │   ├── index.html
-│   ├── app.js                # WebSocket client
-│   ├── dashboard.js          # canvas plots
+│   ├── app.js                # WebSocket client + commands + outbox
+│   ├── dashboard.js          # canvas plots + navball
 │   └── style.css
-├── scripts/
-│   └── telnet-probe.py       # standalone validation tool
+├── scripts/                  # dev/validation tools (run on host)
+│   ├── telnet-probe.py       # standalone validation probe
+│   ├── telnet_run.py         # deploy + run + type commands via telnet
+│   ├── telnet_ip_test.py     # IAC IP script-break verification
+│   ├── ws_command_test.py    # WS command-event path test
+│   └── t_parse.ks            # in-game kerboscript suffix validation
 └── docs/
-    └── validation.md         # in-game checklist + results
+    ├── validation.md         # in-game checklist + results
+    └── protocol.md           # wire protocol reference
 ```
 
 ## Ports
@@ -143,11 +189,15 @@ kmc/
 
 ## Roadmap
 
-- [x] **Milestone 1:** Telemetry dashboard (this release)
-- [ ] **Milestone 2:** Durable outbox + idempotent command delivery
-      (STAGE/ABORT/GUIDE/THROTTLE via `TERMINAL:INPUT`)
+- [x] **Milestone 1:** Telemetry dashboard (gauges, plots, orbit diagram,
+      navball/artificial horizon, boot script auto-start, reset on boot)
+- [x] **Milestone 2:** Durable outbox + idempotent command delivery
+      (STAGE/ABORT/GUIDE/THROTTLE via `TERMINAL:INPUT`) — validated
+      end-to-end with the real game, including ACK-loss → redelivery →
+      executor dedup (`ACK DUP`)
 - [ ] **Milestone 3:** Chaos mode (drop ACKs, kill bridge) + recorded demo
-- [ ] **Milestone 4:** Manual guidance from UI (heading/pitch dials)
+- [ ] **Milestone 4:** Manual guidance polish (heading/pitch dials,
+      target-vs-actual attitude)
 - [ ] **Milestone 5 (stretch):** UI-drawn ascent curve, server-side guidance
 
 ## How AI was used

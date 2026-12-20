@@ -291,6 +291,162 @@ main {
     font-size: 1.5rem;
 }
 
+/* Commands */
+.cmd-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.cmd-btn {
+    background: var(--bg-hover);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 14px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.cmd-btn:hover {
+    border-color: var(--accent);
+    background: var(--bg-card);
+}
+
+.cmd-btn:active {
+    transform: translateY(1px);
+}
+
+.cmd-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.cmd-event {
+    border-color: var(--accent-yellow);
+    color: var(--accent-yellow);
+}
+
+.cmd-abort {
+    border-color: var(--accent-red);
+    color: var(--accent-red);
+}
+
+.cmd-guide {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.cmd-sep {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+    margin: 0 6px;
+}
+
+.cmd-label {
+    font-size: 0.75rem;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.cmd-input {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    width: 70px;
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.cmd-slider {
+    width: 140px;
+    accent-color: var(--accent);
+}
+
+.cmd-value {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.9rem;
+    min-width: 40px;
+}
+
+.cmd-console {
+    margin-top: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    height: 120px;
+    overflow-y: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.75rem;
+    line-height: 1.6;
+    color: var(--text-dim);
+}
+
+.cmd-console .log-acked { color: var(--accent-green); }
+.cmd-console .log-sent { color: var(--accent); }
+.cmd-console .log-failed { color: var(--accent-red); }
+.cmd-console .log-retry { color: var(--accent-yellow); }
+
+/* Outbox */
+.outbox-stats {
+    font-size: 0.8rem;
+    color: var(--text-dim);
+    margin-bottom: 10px;
+    font-variant-numeric: tabular-nums;
+}
+
+.outbox-stats b {
+    color: var(--text);
+}
+
+.outbox-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8rem;
+}
+
+.outbox-table th {
+    text-align: left;
+    color: var(--text-dim);
+    font-weight: 600;
+    text-transform: uppercase;
+    font-size: 0.7rem;
+    letter-spacing: 0.5px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border);
+}
+
+.outbox-table td {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--bg-hover);
+    font-variant-numeric: tabular-nums;
+}
+
+.outbox-table tr:last-child td {
+    border-bottom: none;
+}
+
+.outbox-empty {
+    color: var(--text-dim);
+    text-align: center;
+    padding: 16px !important;
+}
+
+.status-PENDING { color: var(--text-dim); }
+.status-SENT { color: var(--accent); }
+.status-ACKED { color: var(--accent-green); }
+.status-FAILED { color: var(--accent-red); }
+
 /* Position section */
 #position-section {
     display: flex;

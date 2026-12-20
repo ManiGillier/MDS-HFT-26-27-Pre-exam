@@ -149,3 +149,210 @@ def clear_telemetry() -> int:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM telemetry")
             return cur.rowcount
+
+
+# ---- Command outbox store (Pattern A) ----
+# These functions form the store interface used by dispatcher.Dispatcher.
+# Tests substitute an in-memory fake with the same function names.
+
+_CMD_COLS = ("id, short_id, verb, payload, cmd_class, status, attempts, "
+             "created_at, updated_at, next_attempt_at, acked_at, last_error")
+
+
+def _row_to_dict(row: dict) -> dict:
+    """Convert a commands row to a JSON-safe dict."""
+    out = dict(row)
+    for k in ("created_at", "updated_at", "next_attempt_at", "acked_at"):
+        if out.get(k) is not None:
+            out[k] = out[k].isoformat()
+    if isinstance(out.get("payload"), str):
+        out["payload"] = json.loads(out["payload"])
+    out["id"] = str(out["id"])
+    return out
+
+
+def cmd_insert(short_id: str, verb: str, payload: dict, cmd_class: str) -> dict:
+    """Insert a new PENDING command. Returns the created row."""
+    import uuid
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"INSERT INTO commands (id, short_id, verb, payload, cmd_class) "
+                f"VALUES (%s, %s, %s, %s, %s) RETURNING {_CMD_COLS}",
+                (str(uuid.uuid4()), short_id, verb, json.dumps(payload), cmd_class),
+            )
+            return _row_to_dict(cur.fetchone())
+
+
+def cmd_list(limit: int = 50) -> list[dict]:
+    """List commands, newest first."""
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT {_CMD_COLS} FROM commands ORDER BY created_at DESC LIMIT %s",
+                (limit,),
+            )
+            return [_row_to_dict(r) for r in cur.fetchall()]
+
+
+def cmd_due_pending(limit: int = 1) -> list[dict]:
+    """PENDING rows whose backoff has elapsed, oldest first."""
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT {_CMD_COLS} FROM commands "
+                f"WHERE status = 'PENDING' AND next_attempt_at <= now() "
+                f"ORDER BY created_at ASC LIMIT %s",
+                (limit,),
+            )
+            return [_row_to_dict(r) for r in cur.fetchall()]
+
+
+def cmd_sent_rows() -> list[dict]:
+    """All rows currently in SENT status, oldest first."""
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT {_CMD_COLS} FROM commands "
+                f"WHERE status = 'SENT' ORDER BY created_at ASC"
+            )
+            return [_row_to_dict(r) for r in cur.fetchall()]
+
+
+def cmd_mark_sent(row_id: str) -> dict:
+    """Transition PENDING -> SENT (attempts+1). Returns the updated row."""
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"UPDATE commands SET status = 'SENT', attempts = attempts + 1, "
+                f"updated_at = now() WHERE id = %s RETURNING {_CMD_COLS}",
+                (row_id,),
+            )
+            return _row_to_dict(cur.fetchone())
+
+
+def cmd_check_timeouts(ack_timeout_s: float, max_attempts: int,
+                       backoff_cap_s: float) -> list[tuple[dict, str]]:
+    """Find SENT rows past the ACK timeout and transition them.
+
+    Returns a list of (row, event) where event is 'retry' (back to PENDING
+    with backoff) or 'failed' (max attempts exhausted).
+    """
+    transitions = []
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT {_CMD_COLS} FROM commands "
+                f"WHERE status = 'SENT' "
+                f"AND updated_at < now() - (%s || ' seconds')::interval",
+                (str(ack_timeout_s),),
+            )
+            stale = cur.fetchall()
+            for row in stale:
+                attempts = row["attempts"]
+                if attempts >= max_attempts:
+                    cur.execute(
+                        f"UPDATE commands SET status = 'FAILED', updated_at = now(), "
+                        f"last_error = 'max attempts exhausted' "
+                        f"WHERE id = %s RETURNING {_CMD_COLS}",
+                        (row["id"],),
+                    )
+                    transitions.append((_row_to_dict(cur.fetchone()), "failed"))
+                else:
+                    backoff = min(2.0 ** (attempts - 1), backoff_cap_s)
+                    cur.execute(
+                        f"UPDATE commands SET status = 'PENDING', updated_at = now(), "
+                        f"next_attempt_at = now() + (%s || ' seconds')::interval, "
+                        f"last_error = 'ack timeout' "
+                        f"WHERE id = %s RETURNING {_CMD_COLS}",
+                        (str(backoff), row["id"]),
+                    )
+                    transitions.append((_row_to_dict(cur.fetchone()), "retry"))
+    return transitions
+
+
+def cmd_recover_sent() -> list[dict]:
+    """SENT -> PENDING (core-api/bridge restart recovery). Returns rows."""
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"UPDATE commands SET status = 'PENDING', updated_at = now(), "
+                f"next_attempt_at = now(), last_error = 'recovered after restart' "
+                f"WHERE status = 'SENT' RETURNING {_CMD_COLS}"
+            )
+            return [_row_to_dict(r) for r in cur.fetchall()]
+
+
+def cmd_get_by_short_id(short_id: str) -> dict | None:
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT {_CMD_COLS} FROM commands WHERE short_id = %s",
+                (short_id,),
+            )
+            row = cur.fetchone()
+            return _row_to_dict(row) if row else None
+
+
+def cmd_mark_acked(short_id: str) -> dict | None:
+    """SENT -> ACKED. Returns the row, or None if not in SENT."""
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"UPDATE commands SET status = 'ACKED', acked_at = now(), "
+                f"updated_at = now(), last_error = NULL "
+                f"WHERE short_id = %s AND status = 'SENT' RETURNING {_CMD_COLS}",
+                (short_id,),
+            )
+            row = cur.fetchone()
+            return _row_to_dict(row) if row else None
+
+
+def cmd_mark_nak(short_id: str, reason: str, max_attempts: int,
+                 backoff_cap_s: float) -> tuple[dict, str] | None:
+    """Handle a NAK: SENT -> PENDING (backoff) or FAILED (max attempts).
+
+    Returns (row, event) with event 'retry' or 'failed', or None if the
+    row is not in SENT.
+    """
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                f"SELECT {_CMD_COLS} FROM commands "
+                f"WHERE short_id = %s AND status = 'SENT'",
+                (short_id,),
+            )
+            row = cur.fetchone()
+            if not row:
+                return None
+            if row["attempts"] >= max_attempts:
+                cur.execute(
+                    f"UPDATE commands SET status = 'FAILED', updated_at = now(), "
+                    f"last_error = %s WHERE id = %s RETURNING {_CMD_COLS}",
+                    (f"nak: {reason}", row["id"]),
+                )
+                return (_row_to_dict(cur.fetchone()), "failed")
+            backoff = min(2.0 ** (row["attempts"] - 1), backoff_cap_s)
+            cur.execute(
+                f"UPDATE commands SET status = 'PENDING', updated_at = now(), "
+                f"next_attempt_at = now() + (%s || ' seconds')::interval, "
+                f"last_error = %s WHERE id = %s RETURNING {_CMD_COLS}",
+                (str(backoff), f"nak: {reason}", row["id"]),
+            )
+            return (_row_to_dict(cur.fetchone()), "retry")
+
+
+def cmd_stats() -> dict:
+    """Command counts by status."""
+    with get_pool().connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT status, COUNT(*) AS n FROM commands GROUP BY status"
+            )
+            counts = {r["status"]: r["n"] for r in cur.fetchall()}
+            return {
+                "pending": counts.get("PENDING", 0),
+                "sent": counts.get("SENT", 0),
+                "acked": counts.get("ACKED", 0),
+                "failed": counts.get("FAILED", 0),
+            }

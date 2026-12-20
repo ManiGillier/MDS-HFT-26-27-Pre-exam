@@ -60,6 +60,7 @@ class ParsedLine:
     telemetry: dict | None = None
     is_ack: bool = False
     ack_id: str | None = None
+    ack_dup: bool = False
     is_nak: bool = False
     nak_id: str | None = None
     nak_reason: str | None = None
@@ -98,21 +99,37 @@ def extract_telemetry_json(clean_line: str) -> dict | None:
         return None
 
 
-def parse_ack(clean_line: str) -> tuple[str, str] | None:
+CMD_ID_RE = re.compile(r"^[0-9a-fA-F]{8}$")
+
+
+def parse_ack(clean_line: str) -> tuple[str, str, str | None, bool] | None:
     """Parse an ACK or NAK line.
 
-    Returns (kind, cmd_id, reason) where kind is 'ACK' or 'NAK'.
-    Returns None if the line is not an ACK/NAK.
+    Formats (PLAN.md 4.2 + executor):
+      ACK <cmdId>        — applied
+      ACK <cmdId> DUP    — redelivery deduped by the executor
+      NAK <cmdId> <reason> / NAK ? <reason>
+
+    Returns (kind, cmd_id, reason, dup) or None if the line is not a
+    well-formed ACK/NAK. cmdId must be 8 hex chars (or '?' for NAK) so
+    partial/glueed text is not misparsed as an ACK.
     """
     stripped = clean_line.strip()
     if stripped.startswith("ACK "):
-        parts = stripped.split(None, 1)
-        return ("ACK", parts[1].strip() if len(parts) > 1 else "", None)
+        parts = stripped.split()
+        if len(parts) < 2 or not CMD_ID_RE.match(parts[1]):
+            return None
+        dup = len(parts) >= 3 and parts[2].upper() == "DUP"
+        return ("ACK", parts[1], None, dup)
     if stripped.startswith("NAK "):
         parts = stripped.split(None, 2)
-        cmd_id = parts[1] if len(parts) > 1 else "?"
-        reason = parts[2] if len(parts) > 2 else ""
-        return ("NAK", cmd_id, reason)
+        if len(parts) < 2:
+            return None
+        cmd_id = parts[1]
+        if cmd_id != "?" and not CMD_ID_RE.match(cmd_id):
+            return None
+        reason = parts[2].strip() if len(parts) > 2 else ""
+        return ("NAK", cmd_id, reason, False)
     return None
 
 
@@ -143,92 +160,115 @@ class LineAssembler:
 
         lines: list[ParsedLine] = []
 
-        # First, extract any complete telemetry frames from the buffer.
-        # We search the RAW buffer (with escapes) for <<< and >>> sentinels,
-        # then clean only the extracted portion. This handles JSON that
-        # wraps across terminal lines with cursor-move sequences.
+        # 1. Extract complete telemetry frames. Any content BEFORE a
+        # frame's <<< sentinel is processed as noise first — ACKs can
+        # sit between two telemetry frames and must not be swallowed.
         while True:
             start = self._buffer.find(TELEM_START)
             if start == -1:
                 break
-            end = self._buffer.find(TELEM_END, start + len(TELEM_START))
+            if start > 0:
+                pre, self._buffer = self._buffer[:start], self._buffer[start:]
+                lines.extend(self._process_noise(pre))
+                continue
+            end = self._buffer.find(TELEM_END, len(TELEM_START))
             if end == -1:
                 # Incomplete frame — wait for more data.
                 # But if the buffer is getting large, the frame may be garbled.
-                if len(self._buffer) - start > 8192:
-                    # Frame too long — probably garbled. Skip past <<<.
+                if len(self._buffer) > 8192:
                     self.stats.garbled_lines += 1
-                    self._buffer = self._buffer[start + len(TELEM_START):]
+                    self._buffer = self._buffer[len(TELEM_START):]
                     continue
                 break
 
-            raw_frame = self._buffer[start:end + len(TELEM_END)]
-            # Remove everything up to and including this frame
+            raw_frame = self._buffer[:end + len(TELEM_END)]
             self._buffer = self._buffer[end + len(TELEM_END):]
 
             clean_frame = strip_escape_sequences(raw_frame)
             telemetry = extract_telemetry_json(clean_frame)
+            parsed = ParsedLine(raw=raw_frame, clean=clean_frame)
             if telemetry is not None:
-                parsed = ParsedLine(raw=raw_frame, clean=clean_frame)
                 parsed.is_telemetry = True
                 parsed.telemetry = telemetry
                 self.stats.telemetry_frames += 1
-                lines.append(parsed)
             else:
                 self.stats.garbled_lines += 1
-                parsed = ParsedLine(raw=raw_frame, clean=clean_frame)
-                lines.append(parsed)
+            lines.append(parsed)
 
-        # Now process any remaining buffer content as potential noise lines.
-        # Split on newlines OR cursor-move sequences (which kOS uses as line breaks).
-        # We only do this for content BEFORE the next <<< sentinel.
+        # 2. Remaining buffer holds no complete frame.
+        if not self._buffer:
+            return lines
+
         next_sentinel = self._buffer.find(TELEM_START)
-        noise_text = self._buffer[:next_sentinel] if next_sentinel != -1 else self._buffer
+        if next_sentinel != -1:
+            # Incomplete frame pending: process preceding noise, keep
+            # the partial frame in the buffer for the next feed.
+            pre, self._buffer = self._buffer[:next_sentinel], self._buffer[next_sentinel:]
+            if pre:
+                lines.extend(self._process_noise(pre))
+            return lines
 
-        if noise_text:
-            # Split on \n, \r, or cursor-move sequences
-            parts = re.split(r'[\r\n]+|\x1b\[\d+;\d+H', noise_text)
-            for part in parts:
-                clean = strip_escape_sequences(part).strip()
-                if not clean:
-                    continue
-                # Skip pure escape sequence remnants
-                if clean.startswith('[') and len(clean) < 10:
-                    continue
-                self.stats.lines_total += 1
-                parsed = ParsedLine(raw=part, clean=clean)
+        # 3. Pure noise: process everything up to the last line
+        # separator; retain the trailing incomplete line (it may grow
+        # into an ACK or a <<< sentinel on the next feed).
+        last_sep = -1
+        for m in re.finditer(r'[\r\n]+|\x1b\[[0-9;?]*[A-Za-z@~]', self._buffer):
+            last_sep = m.end()
+        if last_sep > 0:
+            head, self._buffer = self._buffer[:last_sep], self._buffer[last_sep:]
+            lines.extend(self._process_noise(head))
 
-                # Check for ACK/NAK
-                ack_result = parse_ack(clean)
-                if ack_result:
-                    kind, cmd_id, reason = ack_result
-                    if kind == "ACK":
-                        parsed.is_ack = True
-                        parsed.ack_id = cmd_id
-                    else:
-                        parsed.is_nak = True
-                        parsed.nak_id = cmd_id
-                        parsed.nak_reason = reason
-                    lines.append(parsed)
-                    continue
+        # If the retained tail is already a complete ACK/NAK, emit it
+        # now rather than waiting for a separator that may never come
+        # (avoids both stalls and duplicate emissions on the next feed).
+        if self._buffer:
+            clean_tail = strip_escape_sequences(self._buffer).strip()
+            if parse_ack(clean_tail) is not None:
+                lines.extend(self._process_noise(self._buffer))
+                self._buffer = ""
 
-                # Check for garbled telemetry (sentinel without valid JSON)
-                if TELEM_START in clean or TELEM_END in clean:
-                    self.stats.garbled_lines += 1
-                    lines.append(parsed)
-                    continue
+        return lines
 
-                self.stats.noise_lines += 1
+    def _process_noise(self, text: str) -> list[ParsedLine]:
+        """Split noise text into lines; detect ACK/NAK; count stats."""
+        lines: list[ParsedLine] = []
+        # Split on newlines OR any CSI cursor-move sequence (kOS uses
+        # these as line breaks; ESC[row;colH, ESC[H, etc.). Using the
+        # full CSI pattern prevents ACK text glued to adjacent noise
+        # from being missed.
+        for part in re.split(r'[\r\n]+|\x1b\[[0-9;?]*[A-Za-z@~]', text):
+            clean = strip_escape_sequences(part).strip()
+            if not clean:
+                continue
+            # Skip pure escape sequence remnants
+            if clean.startswith('[') and len(clean) < 10:
+                continue
+            self.stats.lines_total += 1
+            parsed = ParsedLine(raw=part, clean=clean)
+
+            # Check for ACK/NAK
+            ack_result = parse_ack(clean)
+            if ack_result:
+                kind, cmd_id, reason, dup = ack_result
+                if kind == "ACK":
+                    parsed.is_ack = True
+                    parsed.ack_id = cmd_id
+                    parsed.ack_dup = dup
+                else:
+                    parsed.is_nak = True
+                    parsed.nak_id = cmd_id
+                    parsed.nak_reason = reason
                 lines.append(parsed)
+                continue
 
-            # Remove processed noise from buffer, keep from last sentinel onward
-            if next_sentinel != -1:
-                self._buffer = self._buffer[next_sentinel:]
-            else:
-                # Keep only the last partial line (might be incomplete)
-                last_partial = parts[-1] if parts else ""
-                self._buffer = last_partial
+            # Check for garbled telemetry (sentinel without valid JSON)
+            if TELEM_START in clean or TELEM_END in clean:
+                self.stats.garbled_lines += 1
+                lines.append(parsed)
+                continue
 
+            self.stats.noise_lines += 1
+            lines.append(parsed)
         return lines
 
     def flush(self) -> list[ParsedLine]:

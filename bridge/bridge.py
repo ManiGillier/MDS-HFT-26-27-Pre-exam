@@ -2,10 +2,17 @@
 KMC bridge service.
 
 Connects to the kOS telnet server, attaches to a vessel's CPU,
-starts the executor script, and forwards telemetry to core-api.
+and runs the telemetry + command path (PLAN.md milestone 2):
 
-Telemetry-only milestone: this version never sends commands to the
-game. It only reads the terminal stream.
+- Telemetry: parses <<< {json} >>> frames from the terminal stream
+  and forwards them to core-api.
+- Commands: polls core-api for SENT outbox rows, types the order
+  lines into the terminal (TERMINAL:INPUT on the executor), and
+  reports ACK/NAK back to core-api.
+
+The poll (GET /api/bridge/poll?game_connected=...) doubles as the
+bridge heartbeat: core-api uses it to detect bridge loss and to know
+whether the game link is up (attached + fresh telemetry).
 
 Env vars:
   KOS_HOST       — kOS telnet host (default: host.docker.internal)
@@ -15,6 +22,9 @@ Env vars:
   EXECUTOR_SCRIPT — script name to run (default: executor)
   RECONNECT_MIN  — min reconnect backoff seconds (default: 1)
   RECONNECT_MAX  — max reconnect backoff seconds (default: 30)
+  POLL_INTERVAL  — seconds between core-api polls (default: 0.3)
+  TYPE_CHAR_DELAY — seconds between typed chars (default: 0.02)
+  TELEM_FRESHNESS — telemetry age before executor considered down (default: 5.0)
 """
 
 import json
@@ -43,6 +53,10 @@ CORE_API_URL = os.getenv("CORE_API_URL", "http://core-api:8000")
 EXECUTOR_SCRIPT = os.getenv("EXECUTOR_SCRIPT", "executor")
 RECONNECT_MIN = float(os.getenv("RECONNECT_MIN", "1"))
 RECONNECT_MAX = float(os.getenv("RECONNECT_MAX", "30"))
+# Command path (milestone 2)
+POLL_INTERVAL = float(os.getenv("POLL_INTERVAL", "0.3"))       # seconds between core-api polls
+TYPE_CHAR_DELAY = float(os.getenv("TYPE_CHAR_DELAY", "0.02"))   # seconds between typed chars
+TELEM_FRESHNESS = float(os.getenv("TELEM_FRESHNESS", "5.0"))    # telemetry older than this = executor not running
 
 
 class Bridge:
@@ -52,6 +66,13 @@ class Bridge:
         self.connected = False
         self.attached = False
         self._reconnect_delay = RECONNECT_MIN
+        # Command path state
+        self.last_telemetry_time = 0.0
+        self.last_poll_time = 0.0
+        # (short_id, attempts) pairs already typed — the executor dedups
+        # event verbs, so re-typing is safe; the cache just avoids
+        # duplicate typing within one delivery incarnation.
+        self.typed_cache: set[tuple[str, int]] = set()
 
     def run(self) -> None:
         """Main loop: connect, read, forward. Reconnect on failure."""
@@ -74,7 +95,7 @@ class Bridge:
     def _connect_and_run(self) -> None:
         """Connect, attach, start executor, read stream."""
         log.info("Connecting to %s:%d...", KOS_HOST, KOS_PORT)
-        self.client = TelnetClient(KOS_HOST, KOS_PORT, timeout=1.0)
+        self.client = TelnetClient(KOS_HOST, KOS_PORT, timeout=0.25)
         self.client.connect()
         self.connected = True
         self._reconnect_delay = RECONNECT_MIN
@@ -113,20 +134,26 @@ class Bridge:
         # Main read loop — forward everything to the parser.
         # Detect kOS-initiated detaches and re-attach automatically.
         # Send IAC NOP keepalive every 5s — kOS detaches idle clients after ~12s.
+        # Poll core-api for outgoing commands every POLL_INTERVAL.
         log.info("Read loop active. Forwarding telemetry to %s", CORE_API_URL)
         IAC_NOP = b'\xff\xf1'
         last_keepalive = time.monotonic()
         while True:
-            # Send keepalive every 5 seconds to prevent kOS inactivity timeout
             now = time.monotonic()
+            # Send keepalive every 5 seconds to prevent kOS inactivity timeout
             if now - last_keepalive >= 5.0:
                 self.client._send_bytes(IAC_NOP)
                 last_keepalive = now
 
+            # Poll core-api for outgoing commands (also the heartbeat)
+            if now - self.last_poll_time >= POLL_INTERVAL:
+                self.last_poll_time = now
+                self._poll_commands()
+
             try:
                 data = self.client.recv()
             except (socket.timeout, TimeoutError):
-                continue  # No data this second — loop around for keepalive check
+                continue  # No data — loop around for keepalive/poll checks
             if not data:
                 continue
             text = data.decode("utf-8", errors="replace")
@@ -171,13 +198,96 @@ class Bridge:
     def _handle_line(self, line) -> None:
         """Handle a parsed line from the terminal stream."""
         if line.is_telemetry and line.telemetry:
+            self.last_telemetry_time = time.monotonic()
             self._forward_telemetry(line.telemetry)
         elif line.is_ack:
-            log.info("ACK: %s", line.ack_id)
+            log.info("ACK: %s%s", line.ack_id, " DUP" if line.ack_dup else "")
+            self._post_ack(line.ack_id, dup=line.ack_dup)
         elif line.is_nak:
             log.warning("NAK: %s (%s)", line.nak_id, line.nak_reason)
+            if line.nak_id and line.nak_id != "?":
+                self._post_ack(line.nak_id, nak=line.nak_reason or "unknown")
         elif line.clean:
             log.info("noise: %r", line.clean[:200])
+
+    # ---- command path (milestone 2) ----
+
+    def _game_connected(self) -> bool:
+        """True when attached AND telemetry is fresh (executor running)."""
+        return (self.attached
+                and self.last_telemetry_time > 0
+                and (time.monotonic() - self.last_telemetry_time) < TELEM_FRESHNESS)
+
+    def _poll_commands(self) -> None:
+        """Poll core-api for SENT commands; type the ones not yet typed.
+
+        The poll doubles as the bridge heartbeat: core-api uses it to
+        detect bridge loss and to know whether the game link is up.
+        """
+        if not self.client:
+            return
+        gc = self._game_connected()
+        url = (f"{CORE_API_URL}/api/bridge/poll"
+               f"?game_connected={'true' if gc else 'false'}")
+        try:
+            with urllib.request.urlopen(url, timeout=3) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        except Exception as e:
+            log.warning("Poll failed: %s", e)
+            return
+
+        if not gc:
+            # Executor not confirmed running — don't type into the void.
+            return
+
+        for cmd in data.get("commands", []):
+            key = (cmd["short_id"], cmd["attempts"])
+            if key in self.typed_cache:
+                continue
+            line = cmd.get("line", "")
+            if not line:
+                continue
+            log.info("Typing order: %r (attempt %d)", line, cmd["attempts"])
+            try:
+                self._type_line(line)
+                self.typed_cache.add(key)
+            except Exception as e:
+                log.warning("Failed to type order %r: %s", line, e)
+                raise  # connection problem — let the reconnect logic handle it
+
+        # Bound the cache; keys include attempts so old entries never match.
+        if len(self.typed_cache) > 256:
+            self.typed_cache.clear()
+
+    def _type_line(self, line: str) -> None:
+        """Type an order line into the kOS terminal, CR-terminated.
+
+        kOS Return key is CR only (0x0D). Characters are typed with a
+        small delay — the executor reads ~1 char/frame and kOS buffers
+        the input, but pacing avoids overflowing the terminal.
+        """
+        for ch in line:
+            self.client.send(ch)
+            time.sleep(TYPE_CHAR_DELAY)
+        self.client.send("\r")
+
+    def _post_ack(self, short_id: str, dup: bool = False,
+                  nak: str | None = None) -> None:
+        """Report an ACK/NAK from the executor to core-api."""
+        payload = {"short_id": short_id, "dup": dup}
+        if nak:
+            payload["nak"] = nak
+        try:
+            req = urllib.request.Request(
+                f"{CORE_API_URL}/api/bridge/ack",
+                data=json.dumps(payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                resp.read()
+        except Exception as e:
+            log.warning("Failed to post ACK/NAK for %s: %s", short_id, e)
 
     def _forward_telemetry(self, telemetry: dict) -> None:
         """POST a telemetry sample to core-api."""
@@ -224,14 +334,16 @@ class Bridge:
     def _cleanup(self) -> None:
         self.connected = False
         self.attached = False
+        self.last_telemetry_time = 0.0  # game link considered down
         if self.client:
             self.client.close()
             self.client = None
 
 
 if __name__ == "__main__":
-    log.info("KMC bridge starting (telemetry-only mode)")
+    log.info("KMC bridge starting (telemetry + command path)")
     log.info("  KOS_HOST=%s KOS_PORT=%d CPU_INDEX=%s", KOS_HOST, KOS_PORT, CPU_INDEX)
     log.info("  CORE_API_URL=%s", CORE_API_URL)
+    log.info("  POLL_INTERVAL=%.2fs TYPE_CHAR_DELAY=%.3fs", POLL_INTERVAL, TYPE_CHAR_DELAY)
     bridge = Bridge()
     bridge.run()
