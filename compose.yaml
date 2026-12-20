@@ -38,8 +38,6 @@ services:
       CPU_INDEX: "1"
       CORE_API_URL: http://core-api:8000
       EXECUTOR_SCRIPT: executor
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     depends_on:
       - core-api
     networks:
