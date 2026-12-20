@@ -357,7 +357,7 @@ FUNCTION printTelemetry {
 // --- main loop ---
 
 CLEARSCREEN.
-PRINT "KMC executor v0.3 — telemetry + commands".
+PRINT "KMC executor v0.4 — telemetry + commands".
 PRINT "Telemetry every " + tTelemPeriod + "s; orders via terminal input.".
 PRINT "".
 

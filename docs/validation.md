@@ -119,7 +119,7 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
 | Live E2E of dial auto-send → ACK → `steering:"HEADING"` | PENDING — vessel splashed (T+183 s) before flight test; bridge is retrying, ready when a ship is loaded |
 | Visual check of prograde/retrograde marker positions + roll sign vs stock navball | PENDING — needs in-flight comparison |
 | `GUIDE KILL` changed to `UNLOCK STEERING.` (was `LOCK STEERING TO "kill"`) so manual control returns; mode → `NONE` | DEPLOYED to archive (`Ships/Script/executor.ks`), takes effect on next CPU boot — in-game ACK + unlock behavior PENDING |
-| `ABORT` now triggers KSP's own abort action group (`ABORT ON.` = in-game Abort button/Backspace), sets throttle lever → 0 (`PILOTMAINTHROTTLE`, persists after power-off), ACKs, then `SHUTDOWN` ~1 s later from the main loop — computer powers off, all locks die with the program | DEPLOYED to archive; in-game validation PENDING (no vessel loaded). Caveat: the abort action group has **no auto-assigned actions** — the ship must have abort actions configured in the editor (e.g. escape tower decoupler) for `ABORT ON.` to do anything visible |
+| `ABORT` now triggers KSP's own abort action group (`ABORT ON.` = in-game Abort button/Backspace), sets throttle lever → 0 (`PILOTMAINTHROTTLE`, persists after power-off), ACKs, then `SHUTDOWN` ~1 s later from the main loop — computer powers off, all locks die with the program | **PASS in-game (2026-12-20, pad, PRELAUNCH)**: typed `ABORT te000001` via telnet → `ACK te000001` printed → `Program aborted.` → computer powered off (confirmed visually by user; CPU stayed off). Ship was on the pad; whether `ABORT ON.` visibly fired abort actions depends on editor-configured abort actions on the ship (none verified). Executor banner string was stale (said v0.3) — fixed to v0.4 after the test |
 
 ## 5. Known limitations (honest list)
 
@@ -136,3 +136,8 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
   only at pad state (roll=0) so far — confirm in flight.
 - Single vessel, single CPU (plan decision; a two-CPU split was
   considered and rejected in favor of the plan's single-executor design).
+- kOS telnet still lists **powered-off** CPUs; attaching to one
+  "succeeds" and shows a frozen screen buffer (typed input goes
+  nowhere). The bridge stays honest via the telemetry-freshness check
+  (`game_connected` = false), but after powering a CPU back on,
+  restart the bridge if telemetry does not resume on its own.
