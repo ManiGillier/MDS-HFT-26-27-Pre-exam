@@ -262,7 +262,7 @@ main {
 }
 
 .attitude-card {
-    max-width: 650px;
+    max-width: 1150px;
     width: 100%;
 }
 
@@ -290,6 +290,34 @@ main {
 .attitude-readouts value {
     font-size: 1.5rem;
 }
+
+/* Ascent profile (next to navball) */
+.ascent-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex: 1 1 460px;
+    max-width: 520px;
+    min-width: 320px;
+}
+
+#ascent {
+    width: 100%;
+    height: 300px;
+    display: block;
+}
+
+.ascent-legend {
+    display: flex;
+    gap: 16px;
+    font-size: 0.72rem;
+    color: var(--text-dim);
+    flex-wrap: wrap;
+}
+
+.ascent-legend .lg-flow { color: var(--accent); }
+.ascent-legend .lg-proj { color: var(--accent-yellow); }
+.ascent-legend .lg-apo { color: var(--accent-green); }
 
 /* Commands */
 .cmd-row {

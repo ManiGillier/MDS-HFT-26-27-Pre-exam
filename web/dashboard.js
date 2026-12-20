@@ -91,6 +91,7 @@ function updateGauges(p) {
     document.getElementById("a-pitch").textContent = hasAtt ? fmt(p.pitch, 1) + "°" : "---";
     document.getElementById("a-roll").textContent = hasAtt ? fmt(p.roll, 1) + "°" : "---";
     drawNavball(p);
+    drawAscent();
 }
 
 function updateBar(id, value, max) {
@@ -507,11 +508,208 @@ function drawNavball(p) {
     }
 }
 
+// ---- Ascent profile: altitude vs time + ballistic prediction ----
+
+const KERBIN_RADIUS = 600000;
+const KERBIN_G0 = 9.81;
+
+function gravityAt(altM) {
+    const r = KERBIN_RADIUS + Math.max(altM, 0);
+    return KERBIN_G0 * (KERBIN_RADIUS / r) * (KERBIN_RADIUS / r);
+}
+
+function fmtAlt(m) {
+    if (m === null || m === undefined || isNaN(m)) return "---";
+    if (Math.abs(m) >= 1000) return (m / 1000).toFixed(1) + " km";
+    return m.toFixed(0) + " m";
+}
+
+function fmtMET(s) {
+    if (s === null || s === undefined || isNaN(s)) return "---";
+    s = Math.max(0, Math.round(s));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    if (h > 0) return `${h}h${String(m).padStart(2, "0")}m`;
+    if (m > 0) return `${m}m${String(sec).padStart(2, "0")}s`;
+    return `${sec}s`;
+}
+
+function drawAscent() {
+    const canvas = document.getElementById("ascent");
+    if (!canvas) return;
+    const { ctx, width, height } = setupCanvas(canvas);
+    ctx.clearRect(0, 0, width, height);
+
+    const pad = { top: 26, right: 14, bottom: 26, left: 52 };
+    const plotW = width - pad.left - pad.right;
+    const plotH = height - pad.top - pad.bottom;
+
+    const samples = history.filter(s => s.payload &&
+        s.payload.alt_asl !== null && s.payload.alt_asl !== undefined &&
+        s.payload.met !== null && s.payload.met !== undefined);
+    if (samples.length < 2) {
+        drawNoData(ctx, width, height, "Waiting for telemetry...");
+        return;
+    }
+
+    const latest = samples[samples.length - 1].payload;
+    const nowMet = latest.met;
+    const curAlt = Math.max(latest.alt_asl, 0);
+    const velVert = latest.vel_vert || 0;
+    const status = latest.status || "";
+    const apo = (latest.apo !== null && latest.apo !== undefined && latest.apo > 0) ? latest.apo : null;
+    const peri = (latest.peri !== null && latest.peri !== undefined && latest.peri > 0) ? latest.peri : null;
+
+    // --- ballistic prediction (engines off), numeric integration with
+    // altitude-varying gravity. Not drawn in orbit (centrifugal support
+    // is not modeled) or when landed/prelaunch/splashed. ---
+    const canPredict = status !== "ORBITING" && status !== "PRELAUNCH" &&
+                       status !== "LANDED" && status !== "SPLASHED";
+    const pred = [];
+    let impactT = null;
+    let predApex = curAlt;
+    if (canPredict) {
+        let h = curAlt, v = velVert, t = nowMet;
+        const dt = 1.0;
+        for (let i = 0; i < 600; i++) {
+            v -= gravityAt(h) * dt;
+            h += v * dt;
+            t += dt;
+            if (h > predApex) predApex = h;
+            if (h <= 0) { pred.push({ t, h: 0 }); impactT = t; break; }
+            pred.push({ t, h });
+            if (v < 0 && h < curAlt * 0.5 && pred.length > 30) break;
+            if (t - nowMet > 240) break;
+        }
+    }
+    const predEnd = pred.length ? pred[pred.length - 1].t : nowMet;
+
+    // --- ranges ---
+    let tMin = samples[0].payload.met;
+    let tMax = Math.max(predEnd, nowMet + 10);
+    if (tMax - tMin < 30) tMin = tMax - 30;
+    const hMax = Math.max(apo ? apo * 1.12 : 0, curAlt * 1.25, predApex * 1.08, 200);
+
+    const X = (t) => pad.left + ((t - tMin) / (tMax - tMin)) * plotW;
+    const Y = (h) => pad.top + plotH - (h / hMax) * plotH;
+
+    // --- grid + altitude labels ---
+    ctx.strokeStyle = "#21262d";
+    ctx.lineWidth = 1;
+    ctx.fillStyle = "#8b949e";
+    ctx.font = "9px sans-serif";
+    ctx.textAlign = "right";
+    for (let i = 0; i <= 4; i++) {
+        const h = hMax * (i / 4);
+        const y = Y(h);
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(width - pad.right, y); ctx.stroke();
+        ctx.fillText(fmtAlt(h), pad.left - 6, y + 3);
+    }
+    ctx.textAlign = "left";
+
+    // ground line
+    ctx.strokeStyle = "#30363d";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(pad.left, Y(0)); ctx.lineTo(width - pad.right, Y(0)); ctx.stroke();
+
+    // --- apoapsis / periapsis lines (KSP's own prediction) ---
+    if (apo !== null && apo <= hMax) {
+        const y = Y(apo);
+        ctx.strokeStyle = "#3fb950";
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(width - pad.right, y); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#3fb950";
+        ctx.textAlign = "right";
+        ctx.fillText("Ap " + fmtAlt(apo), width - pad.right - 4, y - 4);
+        ctx.textAlign = "left";
+    }
+    if (peri !== null && peri <= hMax) {
+        const y = Y(peri);
+        ctx.strokeStyle = "#d29922";
+        ctx.setLineDash([2, 4]);
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(width - pad.right, y); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#d29922";
+        ctx.textAlign = "right";
+        ctx.fillText("Pe " + fmtAlt(peri), width - pad.right - 4, y + 10);
+        ctx.textAlign = "left";
+    }
+
+    // --- "now" separator ---
+    const xNow = X(nowMet);
+    ctx.strokeStyle = "#30363d";
+    ctx.setLineDash([2, 3]);
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(xNow, pad.top); ctx.lineTo(xNow, pad.top + plotH); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // --- flown trace ---
+    ctx.strokeStyle = "#58a6ff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    samples.forEach((s, i) => {
+        const x = X(s.payload.met);
+        const y = Y(Math.max(s.payload.alt_asl, 0));
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+
+    // --- predicted trajectory (engines off) ---
+    if (pred.length > 1) {
+        ctx.strokeStyle = "#d29922";
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(xNow, Y(curAlt));
+        pred.forEach(p => ctx.lineTo(X(p.t), Y(p.h)));
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        if (impactT !== null) {
+            const xi = X(impactT), yi = Y(0);
+            ctx.strokeStyle = "#f85149";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(xi - 4, yi - 4); ctx.lineTo(xi + 4, yi + 4);
+            ctx.moveTo(xi - 4, yi + 4); ctx.lineTo(xi + 4, yi - 4);
+            ctx.stroke();
+            ctx.fillStyle = "#f85149";
+            ctx.font = "9px sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("impact in " + fmtMET(impactT - nowMet), xi, yi - 8);
+            ctx.textAlign = "left";
+        }
+    }
+
+    // --- current altitude marker ---
+    const xCur = X(nowMet), yCur = Y(curAlt);
+    ctx.fillStyle = "#f0883e";
+    ctx.beginPath(); ctx.arc(xCur, yCur, 4, 0, Math.PI * 2); ctx.fill();
+    ctx.font = "bold 11px sans-serif";
+    const rightSide = xCur > width * 0.7;
+    ctx.textAlign = rightSide ? "right" : "left";
+    ctx.fillText(fmtAlt(curAlt), rightSide ? xCur - 8 : xCur + 8, yCur - 8);
+    ctx.textAlign = "left";
+
+    // --- time labels ---
+    ctx.fillStyle = "#8b949e";
+    ctx.font = "9px sans-serif";
+    ctx.fillText("T+" + fmtMET(tMin), pad.left, height - 8);
+    ctx.textAlign = "center";
+    ctx.fillText("now", xNow, height - 8);
+    ctx.textAlign = "right";
+    ctx.fillText("T+" + fmtMET(tMax), width - pad.right, height - 8);
+    ctx.textAlign = "left";
+}
+
 function redrawAllPlots() {
     drawAltitudePlot();
     drawGroundTrack();
     drawOrbitDiagram();
     drawNavball();
+    drawAscent();
 }
 
 // Redraw plots periodically and on resize

@@ -62,10 +62,10 @@
             </div>
         </section>
 
-        <!-- Attitude / navball -->
+        <!-- Attitude / navball + ascent profile -->
         <section id="attitude-section">
             <div class="plot-card attitude-card">
-                <h2>Attitude</h2>
+                <h2>Attitude &amp; Ascent</h2>
                 <div class="attitude-flex">
                     <canvas id="navball" width="300" height="300"></canvas>
                     <div class="attitude-readouts">
@@ -81,6 +81,14 @@
                         <div class="stat">
                             <label>Roll</label>
                             <value id="a-roll">---</value>
+                        </div>
+                    </div>
+                    <div class="ascent-wrap">
+                        <canvas id="ascent" width="460" height="300"></canvas>
+                        <div class="ascent-legend">
+                            <span class="lg-flow">— flown</span>
+                            <span class="lg-proj">- - predicted (engines off)</span>
+                            <span class="lg-apo">- - apoapsis</span>
                         </div>
                     </div>
                 </div>
