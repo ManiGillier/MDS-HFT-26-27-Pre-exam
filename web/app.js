@@ -153,7 +153,9 @@ async function enqueueCommand(body) {
             return;
         }
         const row = await resp.json();
-        logConsole(`enqueued ${row.verb} ${row.short_id}`, "log-sent");
+        // NB: no local "enqueued" log here — core-api broadcasts an
+        // "enqueued" WS event which handleCommandEvent logs (avoids
+        // duplicates and keeps all browser tabs in sync).
         refreshOutbox();
     } catch (e) {
         logConsole(`ENQUEUE ERROR: ${e.message}`, "log-failed");
