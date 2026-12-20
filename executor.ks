@@ -104,6 +104,41 @@ FUNCTION printTelemetry {
     }
     SET tHasAtm TO SHIP:BODY:ATM:EXISTS.
 
+    // --- attitude (for navball / artificial horizon) ---
+    // Pitch: degrees above (+) or below (-) local horizontal.
+    // Heading: compass degrees (0=N, 90=E, 180=S, 270=W).
+    // Roll: bank angle in degrees, positive = right wing down.
+    SET tFacingVec TO SHIP:FACING:VECTOR.
+    SET tUpVec TO UP:VECTOR.
+    SET tNorthVec TO NORTH:VECTOR.
+
+    SET tPitch TO 90 - VANG(tFacingVec, tUpVec).
+
+    // East = North x Up (left-handed KSP coords, sign checked via VDOT below).
+    SET tEastVec TO VCRS(tNorthVec, tUpVec).
+    SET tHoriz TO VXCL(tUpVec, tFacingVec).
+    SET tHead TO 0.
+    IF tHoriz:MAG > 0.01 {
+        SET tHead TO VANG(tNorthVec, tHoriz).
+        IF VDOT(tHoriz, tEastVec) < 0 {
+            SET tHead TO 360 - tHead.
+        }
+    }
+
+    // Roll: angle between ship's up and local up, measured around facing axis.
+    // SHIP:FACING * V(0,1,0) rotates ship-frame Y (up) into world frame.
+    SET tShipUp TO SHIP:FACING * V(0,1,0).
+    SET tShipUpPerp TO VXCL(tFacingVec, tShipUp).
+    SET tLocalUpPerp TO VXCL(tFacingVec, tUpVec).
+    SET tRoll TO 0.
+    IF tShipUpPerp:MAG > 0.01 AND tLocalUpPerp:MAG > 0.01 {
+        SET tRoll TO VANG(tLocalUpPerp, tShipUpPerp).
+        SET tRollCross TO VCRS(tLocalUpPerp, tShipUpPerp).
+        IF VDOT(tRollCross, tFacingVec) < 0 {
+            SET tRoll TO -tRoll.
+        }
+    }
+
     SET tJson TO "{".
     SET tJson TO tJson + jq("ut") + ":" + jf(tUt, 1) + ",".
     SET tJson TO tJson + jq("met") + ":" + jf(tMet, 1) + ",".
@@ -134,6 +169,9 @@ FUNCTION printTelemetry {
     SET tJson TO tJson + jq("solid_fuel") + ":" + jf(tSolidFuel, 1) + ",".
     SET tJson TO tJson + jq("solid_fuel_max") + ":" + jf(tSolidFuelMax, 1) + ",".
     SET tJson TO tJson + jq("g_force") + ":" + jf(tGForce, 2) + ",".
+    SET tJson TO tJson + jq("pitch") + ":" + jf(tPitch, 1) + ",".
+    SET tJson TO tJson + jq("heading") + ":" + jf(tHead, 1) + ",".
+    SET tJson TO tJson + jq("roll") + ":" + jf(tRoll, 1) + ",".
     SET tJson TO tJson + jq("has_atm") + ":" + jq(tHasAtm:TOSTRING).
     SET tJson TO tJson + "}".
 
