@@ -324,13 +324,14 @@ async def manual_reset():
 
 # ---- Command outbox (Pattern A) ----
 
-GUIDE_TARGETS = {"PROGRADE", "RETROGRADE", "UP", "KILL", "HEADING"}
+GUIDE_TARGETS = {"PROGRADE", "RETROGRADE", "UP", "KILL", "HEADING",
+                 "SURFPROGRADE", "SURFRETROGRADE"}
 
 
 class CommandRequest(BaseModel):
     """Request to enqueue a command. Validation per PLAN.md 4.3."""
     verb: str
-    target: str | None = None       # GUIDE: PROGRADE|RETROGRADE|UP|KILL|HEADING
+    target: str | None = None       # GUIDE: PROGRADE|RETROGRADE|UP|KILL|HEADING|SURFPROGRADE|SURFRETROGRADE
     heading: float | None = None    # GUIDE HEADING: compass 0-360
     pitch: float | None = None      # GUIDE HEADING: pitch, clamped [-10, 90]
     roll: float | None = None       # GUIDE HEADING: roll, clamped [-180, 180]

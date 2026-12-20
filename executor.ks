@@ -85,6 +85,39 @@ FUNCTION handleGuide {
         LOCK STEERING TO RETROGRADE.
         SET tSteerMode TO "RETROGRADE".
         PRINT "ACK " + tId.
+    } ELSE IF tTarget = "SURFPROGRADE" {
+        // Surface-frame prograde (KSP navball SURFACE mode). The lock
+        // re-evaluates every tick, so it tracks the turning velocity
+        // vector. Roll reference: current ship up (perpendicular to the
+        // nose, so the lock converges without oscillation); if that is
+        // near-parallel to the velocity, fall back to ship right.
+        // At rest (zero surface velocity) hold the current attitude.
+        IF SHIP:VELOCITY:SURFACE:MAG < 0.5 {
+            LOCK STEERING TO SHIP:FACING.
+        } ELSE {
+            SET tSurfLockDir TO SHIP:VELOCITY:SURFACE:NORMALIZED.
+            SET tSurfLockUp TO SHIP:FACING * V(0,1,0).
+            IF ABS(VDOT(tSurfLockDir, tSurfLockUp)) > 0.99 {
+                SET tSurfLockUp TO SHIP:FACING * V(1,0,0).
+            }
+            LOCK STEERING TO LOOKDIRUP(tSurfLockDir, tSurfLockUp).
+        }
+        SET tSteerMode TO "PROGRADE".
+        PRINT "ACK " + tId.
+    } ELSE IF tTarget = "SURFRETROGRADE" {
+        // Surface-frame retrograde — exact negation of surface prograde.
+        IF SHIP:VELOCITY:SURFACE:MAG < 0.5 {
+            LOCK STEERING TO SHIP:FACING.
+        } ELSE {
+            SET tSurfLockDir TO SHIP:VELOCITY:SURFACE:NORMALIZED * -1.
+            SET tSurfLockUp TO SHIP:FACING * V(0,1,0).
+            IF ABS(VDOT(tSurfLockDir, tSurfLockUp)) > 0.99 {
+                SET tSurfLockUp TO SHIP:FACING * V(1,0,0).
+            }
+            LOCK STEERING TO LOOKDIRUP(tSurfLockDir, tSurfLockUp).
+        }
+        SET tSteerMode TO "RETROGRADE".
+        PRINT "ACK " + tId.
     } ELSE IF tTarget = "UP" {
         LOCK STEERING TO UP.
         SET tSteerMode TO "UP".
@@ -387,7 +420,7 @@ FUNCTION printTelemetry {
 // --- main loop ---
 
 CLEARSCREEN.
-PRINT "KMC executor v0.6 — telemetry + commands".
+PRINT "KMC executor v0.7 — telemetry + commands".
 PRINT "Telemetry every " + tTelemPeriod + "s; orders via terminal input.".
 PRINT "".
 

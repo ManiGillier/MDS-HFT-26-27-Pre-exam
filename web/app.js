@@ -538,7 +538,13 @@ function wireCommandButtons() {
     on("btn-abort", () => enqueueCommand({ verb: "ABORT" }));
     document.querySelectorAll(".cmd-guide[data-target]").forEach(btn => {
         btn.addEventListener("click", () => {
-            enqueueCommand({ verb: "GUIDE", target: btn.dataset.target });
+            // PROGRADE/RETROGRADE follow the navball frame mode (KSP-style):
+            // in SURFACE mode the executor locks to the surface-frame
+            // velocity vector via the SURF* targets.
+            let target = btn.dataset.target;
+            if (navMode === "SURFACE" && target === "PROGRADE") target = "SURFPROGRADE";
+            if (navMode === "SURFACE" && target === "RETROGRADE") target = "SURFRETROGRADE";
+            enqueueCommand({ verb: "GUIDE", target: target });
         });
     });
 

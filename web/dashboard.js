@@ -915,10 +915,20 @@ function drawNavball(p) {
     }
 }
 
-// ---- Ascent profile: altitude vs time + ballistic prediction ----
+// ---- Ascent profile: altitude vs DOWNRANGE + ballistic prediction ----
 
 const KERBIN_RADIUS = 600000;
 const KERBIN_G0 = 9.81;
+
+// Great-circle distance between two lat/lon fixes on Kerbin (meters).
+function haversineM(lat1, lon1, lat2, lon2) {
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * KERBIN_RADIUS * Math.asin(Math.min(1, Math.sqrt(a)));
+}
 
 function gravityAt(altM) {
     const r = KERBIN_RADIUS + Math.max(altM, 0);
@@ -952,16 +962,30 @@ function drawAscent() {
 
     const samples = history.filter(s => s.payload &&
         s.payload.alt_asl !== null && s.payload.alt_asl !== undefined &&
-        s.payload.met !== null && s.payload.met !== undefined);
+        s.payload.met !== null && s.payload.met !== undefined &&
+        s.payload.lat !== null && s.payload.lat !== undefined &&
+        s.payload.lon !== null && s.payload.lon !== undefined);
     if (samples.length < 2) {
         drawNoData(ctx, width, height, "Waiting for telemetry...");
         return;
     }
 
+    // Cumulative downrange per sample (meters, 0 at the first sample),
+    // from great-circle distances between consecutive lat/lon fixes.
+    const dists = [0];
+    for (let i = 1; i < samples.length; i++) {
+        const a = samples[i - 1].payload, b = samples[i].payload;
+        dists.push(dists[i - 1] + haversineM(a.lat, a.lon, b.lat, b.lon));
+    }
+
     const latest = samples[samples.length - 1].payload;
     const nowMet = latest.met;
     const curAlt = Math.max(latest.alt_asl, 0);
+    const curDist = dists[dists.length - 1];
     const velVert = latest.vel_vert || 0;
+    const velSurf = latest.vel_surface || 0;
+    // horizontal (downrange) speed in the surface frame
+    const velHoriz = Math.sqrt(Math.max(0, velSurf * velSurf - velVert * velVert));
     const status = latest.status || "";
     const apo = (latest.apo !== null && latest.apo !== undefined && latest.apo > 0) ? latest.apo : null;
     const peri = (latest.peri !== null && latest.peri !== undefined && latest.peri > 0) ? latest.peri : null;
@@ -973,30 +997,35 @@ function drawAscent() {
                        status !== "LANDED" && status !== "SPLASHED";
     const pred = [];
     let impactT = null;
+    let impactDist = null;
     let predApex = curAlt;
+    let predMaxDist = curDist;
     if (canPredict) {
-        let h = curAlt, v = velVert, t = nowMet;
+        // gravity integration + constant horizontal speed (no drag or
+        // thrust modeled — same simplification as the time-based version)
+        let h = curAlt, v = velVert, t = nowMet, d = curDist;
         const dt = 1.0;
         for (let i = 0; i < 600; i++) {
             v -= gravityAt(h) * dt;
             h += v * dt;
+            d += velHoriz * dt;
             t += dt;
             if (h > predApex) predApex = h;
-            if (h <= 0) { pred.push({ t, h: 0 }); impactT = t; break; }
-            pred.push({ t, h });
+            if (d > predMaxDist) predMaxDist = d;
+            if (h <= 0) { pred.push({ d, h: 0 }); impactT = t; impactDist = d; break; }
+            pred.push({ d, h });
             if (v < 0 && h < curAlt * 0.5 && pred.length > 30) break;
             if (t - nowMet > 240) break;
         }
     }
-    const predEnd = pred.length ? pred[pred.length - 1].t : nowMet;
 
-    // --- ranges ---
-    let tMin = samples[0].payload.met;
-    let tMax = Math.max(predEnd, nowMet + 10);
-    if (tMax - tMin < 30) tMin = tMax - 30;
+    // --- ranges: X = downrange (nice round steps), Y = altitude ---
+    const rawMaxDist = Math.max(curDist, predMaxDist, 500);
+    const xStep = niceStep(rawMaxDist, 4);
+    const xMax = Math.ceil(rawMaxDist / xStep) * xStep;
     const hMax = Math.max(apo ? apo * 1.12 : 0, curAlt * 1.25, predApex * 1.08, 200);
 
-    const X = (t) => pad.left + ((t - tMin) / (tMax - tMin)) * plotW;
+    const X = (d) => pad.left + (d / xMax) * plotW;
     const Y = (h) => pad.top + plotH - (h / hMax) * plotH;
 
     // --- grid + altitude labels ---
@@ -1044,8 +1073,8 @@ function drawAscent() {
         ctx.textAlign = "left";
     }
 
-    // --- "now" separator ---
-    const xNow = X(nowMet);
+    // --- "now" separator (at current downrange) ---
+    const xNow = X(curDist);
     ctx.strokeStyle = "#30363d";
     ctx.setLineDash([2, 3]);
     ctx.lineWidth = 1;
@@ -1057,7 +1086,7 @@ function drawAscent() {
     ctx.lineWidth = 2;
     ctx.beginPath();
     samples.forEach((s, i) => {
-        const x = X(s.payload.met);
+        const x = X(dists[i]);
         const y = Y(Math.max(s.payload.alt_asl, 0));
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     });
@@ -1070,12 +1099,12 @@ function drawAscent() {
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(xNow, Y(curAlt));
-        pred.forEach(p => ctx.lineTo(X(p.t), Y(p.h)));
+        pred.forEach(p => ctx.lineTo(X(p.d), Y(p.h)));
         ctx.stroke();
         ctx.setLineDash([]);
 
         if (impactT !== null) {
-            const xi = X(impactT), yi = Y(0);
+            const xi = X(impactDist), yi = Y(0);
             ctx.strokeStyle = "#f85149";
             ctx.lineWidth = 2;
             ctx.beginPath();
@@ -1090,8 +1119,8 @@ function drawAscent() {
         }
     }
 
-    // --- current altitude marker ---
-    const xCur = X(nowMet), yCur = Y(curAlt);
+    // --- current position marker ---
+    const xCur = X(curDist), yCur = Y(curAlt);
     ctx.fillStyle = "#f0883e";
     ctx.beginPath(); ctx.arc(xCur, yCur, 4, 0, Math.PI * 2); ctx.fill();
     ctx.font = "bold 11px sans-serif";
@@ -1100,15 +1129,24 @@ function drawAscent() {
     ctx.fillText(fmtAlt(curAlt), rightSide ? xCur - 8 : xCur + 8, yCur - 8);
     ctx.textAlign = "left";
 
-    // --- time labels ---
+    // --- downrange labels (X axis) + vertical gridlines ---
     ctx.fillStyle = "#8b949e";
     ctx.font = "9px sans-serif";
-    ctx.fillText("T+" + fmtMET(tMin), pad.left, height - 8);
     ctx.textAlign = "center";
-    ctx.fillText("now", xNow, height - 8);
-    ctx.textAlign = "right";
-    ctx.fillText("T+" + fmtMET(tMax), width - pad.right, height - 8);
+    ctx.textBaseline = "top";
+    for (let d = 0; d <= xMax + 1; d += xStep) {
+        const x = X(d);
+        if (d > 0) {
+            ctx.strokeStyle = "#21262d";
+            ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(x, pad.top); ctx.lineTo(x, pad.top + plotH); ctx.stroke();
+        }
+        ctx.fillText(d === 0 ? "0" : fmtAlt(d), x, height - 16);
+    }
+    // "now" caption under the separator
+    ctx.fillText("now", xNow, height - 6);
     ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
 }
 
 // Redraw plots periodically and on resize

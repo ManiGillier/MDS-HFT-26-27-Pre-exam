@@ -35,8 +35,10 @@ them via `TERMINAL:INPUT` (buffered, non-blocking `HASCHAR`/`GETCHAR`).
 |---|---|---|
 | `STAGE <id>` | `STAGE.` | event — dedup by id |
 | `ABORT <id>` | `ABORT ON.` (KSP's own abort action group — the Abort button / Backspace) + throttle lever → 0 (`SHIP:CONTROL:PILOTMAINTHROTTLE`, persists after power-off) + ACK, then `SHUTDOWN` from the main loop ~1 s later — the computer powers off and all steering/throttle locks die with the program | event — dedup by id |
-| `GUIDE <id> PROGRADE` | `LOCK STEERING TO PROGRADE.` | state |
-| `GUIDE <id> RETROGRADE` | `LOCK STEERING TO RETROGRADE.` | state |
+| `GUIDE <id> PROGRADE` | `LOCK STEERING TO PROGRADE.` (orbital frame) | state |
+| `GUIDE <id> RETROGRADE` | `LOCK STEERING TO RETROGRADE.` (orbital frame) | state |
+| `GUIDE <id> SURFPROGRADE` | surface-frame prograde: `LOCK STEERING TO LOOKDIRUP(SHIP:VELOCITY:SURFACE:NORMALIZED, shipUp)` — re-evaluated each tick so it tracks the turning velocity vector; roll reference = current ship up (fallback: ship right if near-parallel); at rest (<0.5 m/s) holds current attitude. Sent by the UI when the NAV mode is SURFACE | state |
+| `GUIDE <id> SURFRETROGRADE` | surface-frame retrograde — same with the negated velocity vector | state |
 | `GUIDE <id> UP` | `LOCK STEERING TO UP.` | state |
 | `GUIDE <id> KILL` | `UNLOCK STEERING.` — releases the steering lock entirely (manual control / SAS); steering mode → `NONE` | state |
 | `GUIDE <id> HEADING <h> <p> [<r>]` | `LOCK STEERING TO HEADING(h, p)` or `HEADING(h, p, r)` when roll present — h clamped [0,360], p clamped [-10,90], r clamped [-180,180] | state |

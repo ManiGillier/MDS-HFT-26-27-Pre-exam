@@ -93,6 +93,9 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
   highlighted, with a `steering: <mode>` readout. KILL releases the
   steering lock entirely (`UNLOCK STEERING` — back to manual control /
   SAS), so afterwards no button stays lit and the readout shows `NONE`.
+  PROGRADE/RETROGRADE follow the NAV frame mode: in SURFACE mode the
+  UI sends `SURFPROGRADE`/`SURFRETROGRADE` and the executor locks to
+  the surface-frame velocity vector (KSP SAS behavior).
 - **ABORT** is a full panic button: it triggers KSP's own abort action
   group (`ABORT ON.` — the in-game Abort button / Backspace; configure
   abort actions on the ship in the editor, e.g. escape tower), moves
@@ -143,7 +146,10 @@ windows fall back to scrolling):
   bug.
 - **PiP insets** overlapping the navball's lower corners: ground track
   (with lat/lon) on the left, contextual ascent/orbit panel on the
-  right.
+  right. The ascent profile plots **altitude vs downrange** (horizontal
+  distance accumulated from lat/lon great-circle legs, Kerbin R =
+  600 km) with the ballistic prediction extended at constant horizontal
+  speed — the classic gravity-turn plot, not altitude vs time.
 - **Systems column** (right edge): apoapsis/periapsis, delta-v
   (total/stage/vac), fuel + oxidizer bars, mass, thrust.
 - **Strip chart** (full width): altitude vs time with ballistic
