@@ -262,6 +262,7 @@ value {
 .pip {
     position: absolute;
     bottom: 46px;
+    overflow: hidden; /* safety: never spill outside the ball-cell */
     background: rgba(13, 17, 23, 0.92);
     border: 1px solid var(--border);
     border-radius: 8px;
@@ -286,6 +287,12 @@ value {
     left: calc(100% + 8px); /* entirely right of the ball */
     right: auto;
     width: 340px;
+    /* Definite height capped to the ball-cell: on short windows the
+       panel shrinks instead of sticking out above the cell top.
+       400px ≈ natural content height (200 + 124 canvases + chrome). */
+    height: min(400px, calc(100% - 54px));
+    display: flex;
+    flex-direction: column;
 }
 
 @media (max-width: 1500px) {
@@ -300,6 +307,8 @@ value {
     display: flex;
     flex-direction: column;
     gap: 6px;
+    flex: 1;
+    min-height: 0;
 }
 
 .profile {
@@ -311,17 +320,17 @@ value {
 #profiles canvas {
     width: 100%;
     display: block;
+    flex: 1;
+    min-height: 0;
 }
 
-#profiles.mode-ascent #profile-ascent { order: 1; }
-#profiles.mode-ascent #profile-orbit { order: 2; }
-#profiles.mode-ascent #ascent { height: 200px; }
-#profiles.mode-ascent #orbitpanel { height: 124px; }
-
-#profiles.mode-orbit #profile-orbit { order: 1; }
-#profiles.mode-orbit #profile-ascent { order: 2; }
-#profiles.mode-orbit #orbitpanel { height: 200px; }
-#profiles.mode-orbit #ascent { height: 124px; }
+/* Active profile gets the big share, inactive the small one — as flex
+   ratios of the (cell-capped) panel height, so the big/small swap at
+   100 km is preserved and the panel never exceeds the ball-cell. */
+#profiles.mode-ascent #profile-ascent { order: 1; flex: 200 1 0; }
+#profiles.mode-ascent #profile-orbit { order: 2; flex: 124 1 0; }
+#profiles.mode-orbit #profile-orbit { order: 1; flex: 200 1 0; }
+#profiles.mode-orbit #profile-ascent { order: 2; flex: 124 1 0; }
 
 /* Active profile label stands out */
 #profiles.mode-ascent #profile-ascent .panel-mode,
