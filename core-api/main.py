@@ -182,6 +182,8 @@ class TelemetrySample(BaseModel):
     surf_x: float | None = None  # surface-frame prograde (KSP SURFACE mode)
     surf_y: float | None = None
     surf_z: float | None = None
+    axes: list[list[float]] | None = None  # ship right/up/forward, world frame (navball projection)
+    ref: list[list[float]] | None = None   # horizontal north/east/local up, world frame
 
     class Config:
         extra = "allow"  # accept fields we don't know about yet

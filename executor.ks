@@ -366,6 +366,26 @@ FUNCTION printTelemetry {
         SET tSurfZ TO VDOT(tSurfVec, tFacingVec).
     }
 
+    // --- navball frame vectors for the dashboard's orthographic
+    // projection. Emitting the actual axes (instead of making the UI
+    // rebuild them from heading/pitch/roll) guarantees the ball
+    // interior uses the exact same frame as the P/R markers.
+    // axes: ship right / up / forward in world frame.
+    // ref: horizontal north / horizontal east / local up in world frame.
+    SET tNavUp TO UP:VECTOR:NORMALIZED.
+    SET tNavN TO VXCL(tNavUp, NORTH:VECTOR).
+    SET tNavE TO VXCL(tNavUp, EAST:VECTOR).
+    IF tNavN:MAG > 0.01 {
+        SET tNavN TO tNavN:NORMALIZED.
+    } ELSE {
+        SET tNavN TO tNavE:NORMALIZED.
+    }
+    IF tNavE:MAG > 0.01 {
+        SET tNavE TO tNavE:NORMALIZED.
+    } ELSE {
+        SET tNavE TO tNavN:NORMALIZED.
+    }
+
     SET tJson TO "{".
     SET tJson TO tJson + jq("ut") + ":" + jf(tUt, 1) + ",".
     SET tJson TO tJson + jq("boot") + ":" + jf(tMissionStart, 0) + ",".
@@ -411,6 +431,18 @@ FUNCTION printTelemetry {
     SET tJson TO tJson + jq("surf_x") + ":" + jf(tSurfX, 3) + ",".
     SET tJson TO tJson + jq("surf_y") + ":" + jf(tSurfY, 3) + ",".
     SET tJson TO tJson + jq("surf_z") + ":" + jf(tSurfZ, 3) + ",".
+    // Navball frame vectors (see above): axes = ship right/up/forward,
+    // ref = horizontal north/east/local up, all in world frame.
+    SET tJson TO tJson + jq("axes") + ":[".
+    SET tJson TO tJson + "[" + jf(tShipRight:X, 3) + "," + jf(tShipRight:Y, 3) + "," + jf(tShipRight:Z, 3) + "],".
+    SET tJson TO tJson + "[" + jf(tShipUp:X, 3) + "," + jf(tShipUp:Y, 3) + "," + jf(tShipUp:Z, 3) + "],".
+    SET tJson TO tJson + "[" + jf(tFacingVec:X, 3) + "," + jf(tFacingVec:Y, 3) + "," + jf(tFacingVec:Z, 3) + "]".
+    SET tJson TO tJson + "],".
+    SET tJson TO tJson + jq("ref") + ":[".
+    SET tJson TO tJson + "[" + jf(tNavN:X, 3) + "," + jf(tNavN:Y, 3) + "," + jf(tNavN:Z, 3) + "],".
+    SET tJson TO tJson + "[" + jf(tNavE:X, 3) + "," + jf(tNavE:Y, 3) + "," + jf(tNavE:Z, 3) + "],".
+    SET tJson TO tJson + "[" + jf(tNavUp:X, 3) + "," + jf(tNavUp:Y, 3) + "," + jf(tNavUp:Z, 3) + "]".
+    SET tJson TO tJson + "],".
     SET tJson TO tJson + jq("has_atm") + ":" + jq(tHasAtm:TOSTRING).
     SET tJson TO tJson + "}".
 
@@ -420,7 +452,7 @@ FUNCTION printTelemetry {
 // --- main loop ---
 
 CLEARSCREEN.
-PRINT "KMC executor v0.7 — telemetry + commands".
+PRINT "KMC executor v0.8 — telemetry + commands".
 PRINT "Telemetry every " + tTelemPeriod + "s; orders via terminal input.".
 PRINT "".
 

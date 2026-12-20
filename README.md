@@ -118,6 +118,13 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
   **NAV frame mode** (ORBIT uses `prog_*`, SURFACE uses `surf_*`;
   hidden when the selected frame's vector is zero, e.g. SURFACE at
   rest on the pad; falls back to orbital with older executors).
+  The ball interior is a geometrically correct orthographic projection
+  through the executor-emitted frame vectors (`axes`/`ref`): curved
+  KSP-style horizon that stays visible up to 90° pitch, curved pitch
+  ladder (solid above / dashed below the horizon), and an equator
+  **compass rose** (ticks every 5°, labels every 30° with N/E/S/W)
+  rotating with the ball. Older executors (no `axes`/`ref`) fall back
+  to the legacy linear interior.
 - **Contextual attitude panel** next to the navball: ascent profile
   (altitude vs time + ballistic prediction) below 100 km ASL, orbital
   profile (orbit diagram with the vessel's real position from true
@@ -210,6 +217,8 @@ All suffixes verified against the KSP-KOS/KOS `develop` branch documentation.
 | `ta` | `SHIP:ORBIT:TRUEANOMALY` — vessel position on orbit diagram | deg |
 | `prog_x` / `prog_y` / `prog_z` | prograde direction in ship frame, **orbital frame** (`PROGRADE:VECTOR` projected on ship right/up/forward via `VDOT`) — navball markers in ORBIT mode | unit vector |
 | `surf_x` / `surf_y` / `surf_z` | prograde direction in ship frame, **surface frame** (`SHIP:VELOCITY:SURFACE:NORMALIZED` projected the same way; zero vector at rest) — navball markers in SURFACE mode | unit vector |
+| `axes` | ship right / up / forward vectors in world frame — the dashboard projects the navball interior (horizon, pitch ladder, compass rose) through these exact axes so it always agrees with the markers | 3×3 |
+| `ref` | horizontal north / horizontal east / local up vectors in world frame — used to build heading/elevation directions for the navball interior | 3×3 |
 | `boot` | `TIME:SECONDS` at script start (rounded) — unique per executor start | s |
 | `has_atm` | `SHIP:BODY:ATM:EXISTS` | bool |
 

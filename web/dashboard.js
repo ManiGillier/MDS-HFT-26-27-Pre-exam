@@ -727,6 +727,211 @@ function drawHdgRibbon(p) {
     ctx.fillText(hdgTxt, cx, height - 4 - boxH / 2 - 8);
 }
 
+// ---- Orthographic navball interior (KSP-style) ----
+// Projects world directions through the executor-emitted frame vectors
+// (axes = ship right/up/forward, ref = horizontal north/east/local up,
+// all in world frame). Same projection convention as drawDirMarker, so
+// markers and interior always agree. Used when the executor emits frame
+// vectors; older executors fall back to the legacy linear interior.
+
+function buildNavFrame(p) {
+    if (!p || !p.axes || !p.ref) return null;
+    if (!Array.isArray(p.axes) || !Array.isArray(p.ref)) return null;
+    if (p.axes.length < 3 || p.ref.length < 3) return null;
+    const mag = (v) => Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    for (const v of [...p.axes, ...p.ref]) {
+        if (!Array.isArray(v) || v.length < 3 || mag(v) < 0.5) return null;
+    }
+    return { r: p.axes[0], u: p.axes[1], f: p.axes[2], n: p.ref[0], e: p.ref[1], up: p.ref[2] };
+}
+
+// World direction at compass heading / elevation, built from ref vectors.
+function navDir(frame, headingDeg, elevDeg) {
+    const h = headingDeg * Math.PI / 180, e = elevDeg * Math.PI / 180;
+    const ch = Math.cos(h), sh = Math.sin(h), ce = Math.cos(e), se = Math.sin(e);
+    const d = [0, 0, 0];
+    for (let i = 0; i < 3; i++) {
+        d[i] = (frame.n[i] * ch + frame.e[i] * sh) * ce + frame.up[i] * se;
+    }
+    return d;
+}
+
+// Orthographic projection of a world direction onto the ball.
+// z > 0 = front hemisphere, z <= 0 = behind (same convention as
+// drawDirMarker).
+function navProject(frame, d, cx, cy, R) {
+    const x = d[0] * frame.r[0] + d[1] * frame.r[1] + d[2] * frame.r[2];
+    const y = d[0] * frame.u[0] + d[1] * frame.u[1] + d[2] * frame.u[2];
+    const z = d[0] * frame.f[0] + d[1] * frame.f[1] + d[2] * frame.f[2];
+    return { x: cx + x * R, y: cy - y * R, z: z };
+}
+
+// Elevation of a world direction above the local horizon.
+function navElevation(frame, d) {
+    const dot = d[0] * frame.up[0] + d[1] * frame.up[1] + d[2] * frame.up[2];
+    return Math.asin(Math.max(-1, Math.min(1, dot)));
+}
+
+// Front-hemisphere arc of a constant-elevation circle, as contiguous
+// screen points. Starts iterating at a heading where the circle passes
+// behind the ball so the front arc comes out contiguous (no wrap gap).
+function navElevArc(frame, cx, cy, R, elevDeg, stepDeg) {
+    stepDeg = stepDeg || 4;
+    let start = 0;
+    for (let h = 0; h < 360; h += stepDeg) {
+        const pr = navProject(frame, navDir(frame, h, elevDeg), cx, cy, R);
+        if (pr.z <= 0) { start = h; break; }
+    }
+    const pts = [];
+    const n = Math.round(360 / stepDeg);
+    for (let i = 0; i < n; i++) {
+        const h = (start + i * stepDeg) % 360;
+        const pr = navProject(frame, navDir(frame, h, elevDeg), cx, cy, R);
+        if (pr.z > 0) pts.push({ x: pr.x, y: pr.y });
+    }
+    return pts;
+}
+
+// Screen points of the rim arc from angle a1 to a0 passing through angle
+// g (canvas atan2 angles). Sampled as a polyline to avoid arc-direction
+// confusion. Used to close the ground fill along the ball rim.
+function rimArcPoints(cx, cy, R, a1, a0, g) {
+    const TAU = Math.PI * 2;
+    const norm = (a) => ((a % TAU) + TAU) % TAU;
+    a1 = norm(a1); a0 = norm(a0); g = norm(g);
+    const cwDist = norm(a0 - a1);   // increasing-angle sweep from a1 to a0
+    const cwG = norm(g - a1);        // where g lies within that sweep
+    const goesCW = cwG <= cwDist;
+    const sweep = goesCW ? cwDist : norm(a1 - a0);
+    const pts = [];
+    const steps = 32;
+    for (let i = 0; i <= steps; i++) {
+        const a = goesCW ? a1 + sweep * (i / steps) : a1 - sweep * (i / steps);
+        pts.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]);
+    }
+    return pts;
+}
+
+// KSP-style ball interior: curved horizon, curved pitch ladder,
+// equator compass rose (ticks + numbers rotating with the ball).
+function drawNavballInteriorOrtho(ctx, frame, cx, cy, R, p) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.clip();
+
+    // --- sky: full disk ---
+    ctx.fillStyle = "#1f6feb";
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.fill();
+
+    // --- horizon arc (front hemisphere of the horizontal great circle) ---
+    const horizon = navElevArc(frame, cx, cy, R, 0, 3);
+    const noseElev = navElevation(frame, frame.f);
+
+    // --- ground fill: horizon arc + rim arc through the ground side ---
+    if (horizon.length >= 2) {
+        // ground-side rim angle: rim point with the lowest elevation
+        let gAngle = Math.PI / 2, gElev = Infinity;
+        for (let deg = 0; deg < 360; deg += 5) {
+            const th = deg * Math.PI / 180;
+            const ct = Math.cos(th), st = Math.sin(th);
+            // rim screen point -> ship comps (cos, -sin, 0) -> world dir
+            const d = [0, 0, 0];
+            for (let i = 0; i < 3; i++) d[i] = ct * frame.r[i] - st * frame.u[i];
+            const el = navElevation(frame, d);
+            if (el < gElev) { gElev = el; gAngle = th; }
+        }
+        const a0 = Math.atan2(horizon[0].y - cy, horizon[0].x - cx);
+        const a1 = Math.atan2(horizon[horizon.length - 1].y - cy, horizon[horizon.length - 1].x - cx);
+        ctx.fillStyle = "#7a4a21";
+        ctx.beginPath();
+        ctx.moveTo(horizon[0].x, horizon[0].y);
+        for (const pt of horizon) ctx.lineTo(pt.x, pt.y);
+        for (const pt of rimArcPoints(cx, cy, R, a1, a0, gAngle)) ctx.lineTo(pt[0], pt[1]);
+        ctx.closePath();
+        ctx.fill();
+    } else if (noseElev < 0) {
+        // nose pointing straight down: entire visible disk is ground
+        ctx.fillStyle = "#7a4a21";
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // --- horizon line ---
+    if (horizon.length >= 2) {
+        ctx.strokeStyle = "#e6edf3";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(horizon[0].x, horizon[0].y);
+        for (const pt of horizon) ctx.lineTo(pt.x, pt.y);
+        ctx.stroke();
+    }
+
+    // --- pitch ladder: constant-elevation circles (curved, KSP-style),
+    // solid above the horizon, dashed below; numbers near the nose ---
+    const noseHeading = (p && p.heading !== null && p.heading !== undefined) ? p.heading : null;
+    ctx.lineWidth = 1;
+    ctx.font = "9px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (let e = -80; e <= 80; e += 10) {
+        if (e === 0) continue;
+        const arc = navElevArc(frame, cx, cy, R, e, 4);
+        if (arc.length < 2) continue;
+        ctx.strokeStyle = "#e6edf3";
+        if (e < 0) ctx.setLineDash([5, 4]); else ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(arc[0].x, arc[0].y);
+        for (const pt of arc) ctx.lineTo(pt.x, pt.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (noseHeading !== null && e % 20 === 0) {
+            ctx.fillStyle = "#e6edf3";
+            for (const dh of [-35, 35]) {
+                const pr = navProject(frame, navDir(frame, noseHeading + dh, e), cx, cy, R);
+                const dx = pr.x - cx, dy = pr.y - cy;
+                if (pr.z > 0.15 && Math.sqrt(dx * dx + dy * dy) < R * 0.88) {
+                    ctx.fillText(Math.abs(e).toString(), pr.x, pr.y);
+                }
+            }
+        }
+    }
+
+    // --- compass rose around the equator (KSP-style): ticks every 5°
+    // (longer every 10°, longest every 30°), labels every 30° with
+    // N/E/S/W at the cardinals — all rotating with the ball ---
+    for (let h = 0; h < 360; h += 5) {
+        const major = h % 30 === 0;
+        const mid = h % 10 === 0;
+        const len = major ? 5 : (mid ? 3.5 : 2);
+        const p0 = navProject(frame, navDir(frame, h, 0), cx, cy, R);
+        const p1 = navProject(frame, navDir(frame, h, len), cx, cy, R);
+        if (p0.z > 0 && p1.z > 0) {
+            ctx.strokeStyle = major ? "#e6edf3" : "#8b949e";
+            ctx.lineWidth = major ? 1.6 : 1;
+            ctx.beginPath();
+            ctx.moveTo(p0.x, p0.y);
+            ctx.lineTo(p1.x, p1.y);
+            ctx.stroke();
+        }
+    }
+    const roseCardinals = { 0: "N", 90: "E", 180: "S", 270: "W" };
+    for (let h = 0; h < 360; h += 30) {
+        const pr = navProject(frame, navDir(frame, h, 9), cx, cy, R);
+        if (pr.z > 0.05) {
+            const label = roseCardinals[h] !== undefined ? roseCardinals[h] : String(h);
+            ctx.fillStyle = "#e6edf3";
+            ctx.font = (roseCardinals[h] !== undefined ? "bold 10px " : "9px ") + "sans-serif";
+            ctx.fillText(label, pr.x, pr.y);
+        }
+    }
+
+    ctx.restore();
+}
+
 function drawNavball(p) {
     const canvas = document.getElementById("navball");
     if (!canvas) return;
@@ -747,6 +952,13 @@ function drawNavball(p) {
     const heading = hasData ? (p.heading || 0) : 0;
     const roll = hasData ? (p.roll || 0) : 0;
 
+    // Interior: orthographic projection through the executor-emitted
+    // frame vectors when available (KSP-style curved horizon + equator
+    // compass rose); legacy linear interior otherwise.
+    const navFrame = hasData ? buildNavFrame(p) : null;
+    if (navFrame) {
+        drawNavballInteriorOrtho(ctx, navFrame, cx, cy, radius, p);
+    } else {
     // --- Ball interior: sky, ground, horizon, pitch ladder ---
     // Clipped to the ball circle. Transform order: center -> rotate(-roll)
     // -> shift down by pitch. Horizon drawn at local y=0 ends up tilted by
@@ -798,6 +1010,7 @@ function drawNavball(p) {
         }
     }
     ctx.restore();
+    }
 
     // Ball outline
     ctx.strokeStyle = "#30363d";
