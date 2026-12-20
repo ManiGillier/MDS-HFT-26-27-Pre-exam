@@ -137,8 +137,39 @@ backoff) → row `ACKED`. What happens next depends on the verb class
   `deduped_at_executor` unchanged. (With `THROTTLE 0` the throttle is
   set to 0 twice — same result.)
 
-**Real capture — live chaos-flag run** (2026-12-20 21:19 UTC, vessel
-coasting in space, `THROTTLE 0` state-verb variant, script output):
+**Real capture — live chaos-flag run, EVENT verb (the centerpiece)**
+(2026-12-20 21:36 UTC, fresh rocket on the pad, `VERB=STAGE
+./scripts/demo-chaos-ack.sh`; stage counter was 7 before):
+
+```text
+--- Counters before:  sent=61 acked=56 redeliveries=5 deduped=0
+--- Chaos armed: drop_next_ack=true
+--- Sent STAGE as cmd aaf73cb3:
+    t+1s  SENT attempts=1
+    t+5s  PENDING attempts=1      ← ACK swallowed, ACK-timeout retry
+    t+6s  ACKED attempts=2        ← redelivered, executor answers DUP
+--- Counters after:  sent=63 acked=57 redeliveries=6 deduped=1
+```
+
+Service logs of the same run:
+
+```text
+21:36:39.367  bridge: Typing order: 'STAGE aaf73cb3' (attempt 1)
+21:36:39.904  bridge: CHAOS: swallowed ACK aaf73cb3 — row stays SENT for redelivery/dedup
+21:36:44.260  core-api.dispatcher: ACK timeout for aaf73cb3 (attempts=1) — back to PENDING
+21:36:45.712  bridge: Typing order: 'STAGE aaf73cb3' (attempt 2)
+21:36:46.102  bridge: ACK: aaf73cb3 DUP
+21:36:46.105  core-api.dispatcher: ACK aaf73cb3 (DUP — executor deduped the redelivery)
+```
+
+**In-game proof of exactly-one effect:** the stage counter went
+**7 → 6** (one staging), not 7 → 5 — the redelivered `STAGE` was
+recognized in the executor's dedup list and not re-executed. The
+rocket stayed on the pad (throttle 0, thrust 0 — the player controls
+throttle-up).
+
+**Real capture — live chaos-flag run, STATE verb** (2026-12-20 21:19
+UTC, vessel coasting, `THROTTLE 0` variant):
 
 ```text
 --- Counters before:  sent=0 acked=0 redeliveries=0 deduped=0
@@ -174,9 +205,9 @@ executor returned `ACK <id> DUP`, deduped_at_executor=1, row ACKED
 — exactly one effect across two deliveries
 ```
 
-Status: state-verb redelivery **verified live** (capture above);
-event-verb `ACK DUP` under the live chaos flag: *capture pending*
-(pad run with `VERB=STAGE`).
+Status: **fully verified live** — state-verb redelivery (21:19 capture
+above) and event-verb `ACK DUP` under the live chaos flag (21:36
+capture above, with in-game exactly-one-staging proof).
 
 ## E4 — Link loss and recovery (3 min)
 

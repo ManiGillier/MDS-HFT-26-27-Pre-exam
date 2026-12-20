@@ -93,6 +93,8 @@ function, `LOCK` inside a function, `ELSE IF` chains.
 | Queue 2 commands while bridge stopped | PASS — both stayed `PENDING`, `bridge_alive=False` detected after 10 s stale |
 | Restart bridge | PASS — both redelivered (attempt 2), typed **in order**, both `ACKED` |
 | Simulated ACK loss (row reset to PENDING) | PASS — redelivery typed, executor returned `ACK <id> DUP`, `deduped_at_executor=1`, row `ACKED` — **exactly one effect across two deliveries** |
+| Live chaos `drop_next_ack` + `STAGE` on pad (E3 centerpiece, 2026-12-20 21:36 UTC) | PASS — `Typing order: 'STAGE aaf73cb3' (attempt 1)` → `CHAOS: swallowed ACK` → ACK timeout → `Typing order (attempt 2)` → `ACK: aaf73cb3 DUP` → row `ACKED attempts=2`, `deduped_at_executor` 0→1; **in game: stage 7→6 exactly (one staging across two deliveries)**, rocket stayed on pad (throttle 0). Full capture: docs/demo.md E3 |
+| Live chaos `drop_next_ack` + `THROTTLE 0` in flight (state verb, 2026-12-20 21:19 UTC) | PASS — same cycle, plain ACK on redelivery (state verbs idempotent, not deduped), `redeliveries` +1, `deduped` unchanged; flight unaffected (throttle already 0). Full capture: docs/demo.md E3 |
 | WS command events | PASS — raw-socket WS client received `enqueued → sent → acked` live (the exact path the dashboard uses) |
 
 ### 4.4 Automated tests
