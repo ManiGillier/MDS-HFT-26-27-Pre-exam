@@ -26,7 +26,7 @@ core-api → Postgres → WebSocket → dashboard.
    (boot.ks runs it automatically if set as boot file).
 3. Open http://localhost:8080.
 
-**Expected.** Connection LED green within ~5 s; PFD fills in at ~1 Hz:
+**Expected.** Connection LED green within ~5 s; PFD fills in at ~5 Hz:
 altitude/velocity tapes, navball with prograde/retrograde markers,
 systems column (apo/peri, delta-v per stage, fuel), strip chart.
 `GET /api/stats` shows `game_connected: true` and a growing

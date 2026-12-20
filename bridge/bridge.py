@@ -23,7 +23,7 @@ Env vars:
   RECONNECT_MIN  — min reconnect backoff seconds (default: 1)
   RECONNECT_MAX  — max reconnect backoff seconds (default: 30)
   POLL_INTERVAL  — seconds between core-api polls (default: 0.3)
-  TYPE_CHAR_DELAY — seconds between typed chars (default: 0.02)
+  TYPE_CHAR_DELAY — seconds between typed chars (default: 0.01)
   TELEM_FRESHNESS — telemetry age before executor considered down (default: 5.0)
 """
 
@@ -56,7 +56,7 @@ RECONNECT_MIN = float(os.getenv("RECONNECT_MIN", "1"))
 RECONNECT_MAX = float(os.getenv("RECONNECT_MAX", "30"))
 # Command path (milestone 2)
 POLL_INTERVAL = float(os.getenv("POLL_INTERVAL", "0.3"))       # seconds between core-api polls
-TYPE_CHAR_DELAY = float(os.getenv("TYPE_CHAR_DELAY", "0.02"))   # seconds between typed chars
+TYPE_CHAR_DELAY = float(os.getenv("TYPE_CHAR_DELAY", "0.01"))   # seconds between typed chars
 TELEM_FRESHNESS = float(os.getenv("TELEM_FRESHNESS", "5.0"))    # telemetry older than this = executor not running
 
 

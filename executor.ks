@@ -1,10 +1,12 @@
 // executor.ks — KMC telemetry producer + command executor
 // Kerbal Space Program 1 + kOS
 //
-// Prints one telemetry line per second to the terminal, framed as:
+// Prints telemetry lines to the terminal at 5 Hz (tTelemPeriod = 0.2 s,
+// configurable below), framed as:
 //   <<< {json} >>>
 //
-// Reads order lines typed into the terminal (by the bridge over telnet):
+// Reads order lines typed into the terminal (by the bridge over telnet),
+// draining the whole input buffer each frame for a fast round-trip:
 //   <VERB> <cmdId> [args...]  + Enter
 // Verbs: STAGE | ABORT (event, deduped by cmdId) | GUIDE | THROTTLE (state).
 // Every order is answered with:
@@ -22,7 +24,11 @@
 // throttle, time, ship, stage, etc. are all reserved).
 
 // --- configuration ---
-SET tTelemPeriod TO 1.0.
+// Telemetry period in seconds (0.2 = 5 Hz). The main loop runs every
+// physics frame; the print is gated by this period. Note: at high time
+// warp the frame rate itself collapses, so the effective rate drops
+// regardless of this setting — keep warp low while commanding.
+SET tTelemPeriod TO 0.2.
 
 // --- state ---
 SET tLastTelem TO TIME:SECONDS - tTelemPeriod.
@@ -481,7 +487,7 @@ FUNCTION printTelemetry {
 // --- main loop ---
 
 CLEARSCREEN.
-PRINT "KMC executor v0.8.3 — telemetry + commands".
+PRINT "KMC executor v0.9.0 — telemetry + commands".
 PRINT "Telemetry every " + tTelemPeriod + "s; orders via terminal input.".
 PRINT "".
 
@@ -489,10 +495,14 @@ PRINT "".
 TERMINAL:INPUT:CLEAR().
 
 UNTIL FALSE {
-    // --- command input: one char per iteration, non-blocking ---
-    // Input is buffered by kOS (PLAN fact F6), so nothing is lost
-    // while telemetry prints. WAIT 0 yields each frame (~60 chars/s).
-    IF TERMINAL:INPUT:HASCHAR {
+    // --- command input: drain ALL buffered chars each frame ---
+    // kOS buffers input (PLAN fact F6), so nothing is lost while
+    // telemetry prints. Draining the whole buffer each frame (instead
+    // of one char per frame) shortens the command round-trip; the
+    // bridge types at ~10 ms/char so only a few chars arrive per frame
+    // in practice (a pasted burst may exceed one frame's IPU budget —
+    // kOS then yields softly and the drain continues next frame).
+    UNTIL NOT TERMINAL:INPUT:HASCHAR {
         SET tCh TO TERMINAL:INPUT:GETCHAR().
         IF tCh = TERMINAL:INPUT:ENTER {
             handleLine(tLine).

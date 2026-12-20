@@ -21,7 +21,8 @@ scene changes) and confirmed physical effects on screen.
 
 | Check | Result |
 |---|---|
-| Telemetry frames `<<< {json} >>>` at ~1 Hz | PASS — parsed cleanly out of the XTERM stream (cursor moves, mid-JSON wraps) |
+| Telemetry frames `<<< {json} >>>` at ~1 Hz (executor v0.8.x) | PASS — parsed cleanly out of the XTERM stream (cursor moves, mid-JSON wraps) |
+| Executor v0.9.0: telemetry at 5 Hz (`tTelemPeriod = 0.2`) + input buffer drained each frame | DEPLOYED to archive 2026-12-20 (bridge `TYPE_CHAR_DELAY` 0.01 s redeployed, verified in startup log) — **in-game verification pending** (activates at next CPU boot; check sample rate in DB + command round-trip) |
 | All schema fields | PASS — see README field table; `SHIP:SENSORS:ACC` absent without an accelerometer part, so G-force is computed from thrust/mass |
 | Attitude (pitch/heading/roll from `SHIP:FACING` + vector math) | PASS — pad state verified: `pitch=90, heading=0, roll=0`; navball renders live |
 | Delta-v per stage | PASS — `SHIP:DELTAV:CURRENT`, `STAGE:DELTAV:CURRENT`, `SHIP:DELTAV:VACUUM` |
@@ -150,11 +151,16 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
   The dispatcher is safe (`tick()` checks `bridge_alive()` first and
   recovers SENT rows); the dashboard footer now treats the vessel link
   as DOWN whenever the bridge is not alive (web/app.js fix, same day).
-- Command channel latency: ~1 s round trip (typing pace + 1 char/frame
-  executor read + poll interval). Fine for staging/guidance, not for
-  fast loops.
-- At high time warp the executor's frame rate (and thus input read
-  rate) drops; commands should be sent at low warp.
+- Command channel latency: ~0.4–0.6 s round trip since executor v0.9.0
+  (10 ms/char typing + per-frame input buffer drain + 0.3 s poll);
+  was ~1 s at v0.8.x (20 ms/char + 1 char/frame read). Fine for
+  staging/guidance, not for fast loops.
+- At high time warp the executor's frame rate drops — both the input
+  read rate AND the effective telemetry rate collapse (the print is
+  gated per frame; observed live 2026-12-20: UT jumped +70 202 s in
+  ~5 min of real time and the flight ended SPLASHED). Commands and
+  telemetry both need low warp. Raising `tTelemPeriod`'s rate does not
+  fix warp.
 - The executor's steering/throttle locks override manual stick input
   while active; break the script (Ctrl-C), send `GUIDE KILL` +
   `THROTTLE 0`, or hit `ABORT` (powers the computer off, locks die

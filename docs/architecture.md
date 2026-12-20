@@ -64,7 +64,7 @@ for what was verified in-game see [validation.md](validation.md).
 
 ## 4. Telemetry path (game → browser)
 
-1. `executor.ks` builds a JSON sample once per second (kOS `PRINT`).
+1. `executor.ks` builds a JSON sample 5×/second (kOS `PRINT`, tTelemPeriod = 0.2 s).
 2. The line is wrapped in sentinels: `<<< {json} >>>` and appears in the
    telnet terminal stream, mixed with echo, menus and escape sequences.
 3. `bridge/parser.py` strips VT100/XTERM escape sequences and extracts

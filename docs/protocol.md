@@ -14,7 +14,7 @@ stream for sentinels and treats any CSI sequence as a line separator.
 
 | Frame | Format | Meaning |
 |---|---|---|
-| Telemetry | `<<< {json} >>>` | One sample per second; JSON fields in README |
+| Telemetry | `<<< {json} >>>` | 5 samples/second (tTelemPeriod = 0.2 s); JSON fields in README |
 | ACK | `ACK <cmdId>` | Order applied |
 | ACK (dedup) | `ACK <cmdId> DUP` | Redelivery recognized in the dedup list; **not** re-executed |
 | NAK | `NAK <cmdId> <reason>` | Order rejected; reason ∈ `badline` `badverb` `badargs` `badnum` `badnums` `badtarget` |
@@ -48,8 +48,8 @@ Every order — including duplicates — gets an `ACK`. Event verbs keep a
 32-entry dedup list of executed cmdIds; a known id skips execution and
 gets `ACK <id> DUP`. State verbs re-apply the same lock (harmless).
 
-Typing pace: ~20 ms/char (configurable, `TYPE_CHAR_DELAY`). The
-executor reads ~1 char per frame (~60 chars/s at 60 fps); kOS buffers
+Typing pace: ~10 ms/char (configurable, `TYPE_CHAR_DELAY`). The
+executor drains the whole input buffer each frame; kOS buffers
 the input, so faster typing is not lossy, just queued.
 
 ## Bridge ↔ core-api (HTTP, internal Docker network)
