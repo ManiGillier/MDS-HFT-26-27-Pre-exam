@@ -38,6 +38,7 @@ services:
       CPU_INDEX: "1"
       CORE_API_URL: http://core-api:8000
       EXECUTOR_SCRIPT: executor
+      LOG_LEVEL: INFO
     depends_on:
       - core-api
     networks:

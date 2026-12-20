@@ -74,7 +74,7 @@ class Bridge:
     def _connect_and_run(self) -> None:
         """Connect, attach, start executor, read stream."""
         log.info("Connecting to %s:%d...", KOS_HOST, KOS_PORT)
-        self.client = TelnetClient(KOS_HOST, KOS_PORT)
+        self.client = TelnetClient(KOS_HOST, KOS_PORT, timeout=1.0)
         self.client.connect()
         self.connected = True
         self._reconnect_delay = RECONNECT_MIN
@@ -108,18 +108,65 @@ class Bridge:
             log.error("ATTACH FAILED: menu re-displayed (selection not accepted). Response: %r", response_clean[:300])
             raise ConnectionError("CPU attach rejected by server")
         self.attached = True
-        log.info("Attached. Watching terminal (executor must be started manually in-game).")
+        log.info("Attached. Watching telemetry stream (executor must be running).")
 
-        # Main read loop — forward everything to the parser
+        # Main read loop — forward everything to the parser.
+        # Detect kOS-initiated detaches and re-attach automatically.
+        # Send IAC NOP keepalive every 5s — kOS detaches idle clients after ~12s.
         log.info("Read loop active. Forwarding telemetry to %s", CORE_API_URL)
+        IAC_NOP = b'\xff\xf1'
+        last_keepalive = time.monotonic()
         while True:
-            data = self.client.recv()
+            # Send keepalive every 5 seconds to prevent kOS inactivity timeout
+            now = time.monotonic()
+            if now - last_keepalive >= 5.0:
+                self.client._send_bytes(IAC_NOP)
+                last_keepalive = now
+
+            try:
+                data = self.client.recv()
+            except (socket.timeout, TimeoutError):
+                continue  # No data this second — loop around for keepalive check
             if not data:
                 continue
-            log.debug("RAW: %r", data)
+            text = data.decode("utf-8", errors="replace")
+
+            # Detect kOS detach: session returned to attach menu
+            if "Detaching from" in text or "Choose a CPU to attach" in text:
+                log.warning("kOS detached us. Re-attaching...")
+                self.attached = False
+                self._reattach()
+                last_keepalive = time.monotonic()
+                continue
+
             lines = self.assembler.feed(data)
             for line in lines:
                 self._handle_line(line)
+
+    def _reattach(self) -> None:
+        """Re-attach to the CPU after a kOS-initiated detach.
+
+        The executor keeps running on the CPU during detach. After
+        re-attaching, we see the same terminal output (clone mode).
+        We do NOT re-send 'run executor.' — it's already running.
+        """
+        # Wait for the attach menu to fully render
+        time.sleep(2.0)
+        self._read_available()
+
+        log.info("Re-attaching to CPU #%s...", CPU_INDEX)
+        for ch in CPU_INDEX:
+            self.client.send(ch)
+            time.sleep(0.3)
+        self.client.send("\r")
+        time.sleep(5.0)
+        response = self._read_available()
+        response_clean = strip_escape_sequences(response)
+        if "Garbled" in response_clean or "Choose a CPU" in response_clean:
+            log.error("Re-attach failed: %r", response_clean[:200])
+            raise ConnectionError("Re-attach rejected")
+        self.attached = True
+        log.info("Re-attached successfully.")
 
     def _handle_line(self, line) -> None:
         """Handle a parsed line from the terminal stream."""
