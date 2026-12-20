@@ -10,6 +10,13 @@ const history = [];
 // navball heading bug). dashboard.js loads before app.js.
 var cmdDial = { heading: 90, pitch: 45, roll: 0 };
 
+// Navball frame mode (KSP-style): ORBIT or SURFACE. Affects the
+// prograde/retrograde markers and the velocity tape. Persisted.
+function loadNavMode() {
+    try { return localStorage.getItem("kmc_nav_mode") || "ORBIT"; } catch (e) { return "ORBIT"; }
+}
+var navMode = loadNavMode();
+
 function pushSample(sample) {
     // Drop exact duplicates (same boot + universal time): the WS server
     // re-sends the latest sample on every connect, and a reconnect must
@@ -606,16 +613,21 @@ function drawVerticalTape(canvasId, value, cfg) {
 // Both tapes, fed from one telemetry payload.
 function drawTapes(p) {
     if (!p) p = history.length > 0 ? history[history.length - 1].payload : null;
-    const hasVel = p && p.vel_orbit !== null && p.vel_orbit !== undefined;
     const hasAlt = p && p.alt_asl !== null && p.alt_asl !== undefined;
 
-    drawVerticalTape("tape-vel", hasVel ? p.vel_orbit : null, {
-        title: "VEL m/s",
+    // Velocity tape follows the navball frame mode (KSP-style): the
+    // selected frame's speed in the center box, the other as sub-line.
+    const hasOrb = p && p.vel_orbit !== null && p.vel_orbit !== undefined;
+    const hasSurf = p && p.vel_surface !== null && p.vel_surface !== undefined;
+    const useSurf = navMode === "SURFACE" && hasSurf;
+    const mainVel = useSurf ? p.vel_surface : (hasOrb ? p.vel_orbit : null);
+    const otherVel = useSurf ? (hasOrb ? p.vel_orbit : null) : (hasSurf ? p.vel_surface : null);
+    drawVerticalTape("tape-vel", mainVel, {
+        title: useSurf ? "VSUR m/s" : "VORB m/s",
         span: (v) => Math.max(40, Math.abs(v) * 0.25),
         boxFormat: (v) => v.toFixed(0),
         tickFormat: (t) => String(Math.round(t)),
-        sub: hasVel && p.vel_surface !== null && p.vel_surface !== undefined
-            ? "SFC " + p.vel_surface.toFixed(0) : "",
+        sub: otherVel !== null ? (useSurf ? "ORB " : "SFC ") + otherVel.toFixed(0) : "",
         vsi: null,
     });
 
@@ -795,10 +807,24 @@ function drawNavball(p) {
     ctx.stroke();
 
     // --- Prograde / retrograde markers (ship-frame components) ---
-    // Retrograde is the exact negation of prograde.
-    if (hasData && p.prog_x !== null && p.prog_x !== undefined) {
-        drawDirMarker(ctx, cx, cy, radius, p.prog_x, p.prog_y, p.prog_z, "#3fb950", "P");
-        drawDirMarker(ctx, cx, cy, radius, -p.prog_x, -p.prog_y, -p.prog_z, "#d29922", "R");
+    // Frame follows navMode (KSP-style ORBIT/SURFACE); retrograde is the
+    // exact negation. Hidden when the selected frame's vector is ~zero
+    // (e.g. SURFACE mode at rest on the pad). Falls back to the orbital
+    // components when surf_* is absent (older executors).
+    if (hasData) {
+        let px = null, py = null, pz = null;
+        if (navMode === "SURFACE" && p.surf_x !== null && p.surf_x !== undefined) {
+            px = p.surf_x; py = p.surf_y; pz = p.surf_z;
+        } else if (p.prog_x !== null && p.prog_x !== undefined) {
+            px = p.prog_x; py = p.prog_y; pz = p.prog_z;
+        }
+        if (px !== null) {
+            const mag = Math.sqrt(px * px + py * py + pz * pz);
+            if (mag > 0.5) {
+                drawDirMarker(ctx, cx, cy, radius, px, py, pz, "#3fb950", "P");
+                drawDirMarker(ctx, cx, cy, radius, -px, -py, -pz, "#d29922", "R");
+            }
+        }
     }
 
     // --- Compass ring (rotates so current heading is at top) ---

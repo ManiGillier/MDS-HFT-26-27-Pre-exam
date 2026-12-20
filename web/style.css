@@ -185,6 +185,17 @@ value {
     text-shadow: 0 0 8px rgba(63, 185, 80, 0.5);
 }
 
+.fma-btn {
+    cursor: pointer;
+    font-family: inherit;
+    color: var(--accent);
+    border-color: var(--accent);
+}
+
+.fma-btn:hover {
+    background: var(--bg-hover);
+}
+
 /* ---- Main row: tapes | ball cell | sys column ---- */
 
 #main-row {

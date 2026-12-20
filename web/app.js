@@ -560,6 +560,23 @@ function wireCommandButtons() {
     drawDials();
 }
 
+// ---- Navball frame mode toggle (KSP-style ORBIT/SURFACE) ----
+// Switches the prograde/retrograde markers and the velocity tape
+// between the orbital and surface frames. Persisted in localStorage.
+
+function wireNavMode() {
+    const btn = document.getElementById("nav-mode");
+    if (!btn) return;
+    const upd = () => { btn.textContent = "NAV: " + navMode; };
+    upd();
+    btn.addEventListener("click", () => {
+        navMode = navMode === "ORBIT" ? "SURFACE" : "ORBIT";
+        try { localStorage.setItem("kmc_nav_mode", navMode); } catch (e) {}
+        upd();
+        redrawAllPlots();
+    });
+}
+
 // Start
 document.addEventListener("DOMContentLoaded", () => {
     loadHistory();
@@ -567,6 +584,7 @@ document.addEventListener("DOMContentLoaded", () => {
     updateFooterStats();
     setInterval(updateFooterStats, 5000);
     wireCommandButtons();
+    wireNavMode();
     refreshOutbox();
     refreshOutboxStats();
     setInterval(refreshOutbox, 5000);

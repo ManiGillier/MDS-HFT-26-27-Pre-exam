@@ -179,6 +179,9 @@ class TelemetrySample(BaseModel):
     prog_x: float | None = None
     prog_y: float | None = None
     prog_z: float | None = None
+    surf_x: float | None = None  # surface-frame prograde (KSP SURFACE mode)
+    surf_y: float | None = None
+    surf_z: float | None = None
 
     class Config:
         extra = "allow"  # accept fields we don't know about yet

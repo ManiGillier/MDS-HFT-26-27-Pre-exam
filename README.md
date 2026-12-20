@@ -111,7 +111,10 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
   markers projected from the ship-frame prograde vector (rim-clamped at
   45% alpha when behind the sphere), plus a jet-style heading bug
   (cyan square) at the dial-selected heading. Pitch/roll readouts are
-  drawn on-glass at the ball's top corners.
+  drawn on-glass at the ball's top corners. The markers follow the
+  **NAV frame mode** (ORBIT uses `prog_*`, SURFACE uses `surf_*`;
+  hidden when the selected frame's vector is zero, e.g. SURFACE at
+  rest on the pad; falls back to orbital with older executors).
 - **Contextual attitude panel** next to the navball: ascent profile
   (altitude vs time + ballistic prediction) below 100 km ASL, orbital
   profile (orbit diagram with the vessel's real position from true
@@ -127,10 +130,14 @@ windows fall back to scrolling):
 - **Top bar**: vessel status, mission-elapsed-time clock, stage,
   session stats, connection LED.
 - **FMA strip** (flight mode annunciators): active steering mode
-  (green when locked), throttle %, dynamic pressure, G-force.
+  (green when locked), throttle %, dynamic pressure, G-force — plus the
+  **NAV: ORBIT/SURFACE toggle** (KSP-style navball frame mode, click to
+  switch, persisted in localStorage).
 - **Velocity tape** (left of the navball) and **altitude tape with
   VSI strip** (right): airliner-style scrolling tapes with the current
-  value in a center box; surface velocity / AGL as sub-lines.
+  value in a center box; surface velocity / AGL as sub-lines. The
+  velocity tape follows the NAV mode: selected frame's speed in the
+  box (VORB/VSUR title), the other frame as sub-line.
 - **Heading ribbon** under the navball: scrolling compass tape with
   the current heading in a center box and the dial-selected heading
   bug.
@@ -195,7 +202,8 @@ All suffixes verified against the KSP-KOS/KOS `develop` branch documentation.
 | `steering` | executor steering mode: `NONE` `PROGRADE` `RETROGRADE` `UP` `KILL` `HEADING` | string |
 | `cmd_h` / `cmd_p` / `cmd_r` | last commanded HEADING target (the executor's actual steering lock) — a reloaded UI shows these on the dials when `steering` is `HEADING`, instead of the mid-slew actual attitude | deg |
 | `ta` | `SHIP:ORBIT:TRUEANOMALY` — vessel position on orbit diagram | deg |
-| `prog_x` / `prog_y` / `prog_z` | prograde direction in ship frame (`SHIP:FACING * V(1,0,0)` right, `* V(0,1,0)` up, `:VECTOR` forward, via `VDOT`) — navball prograde/retrograde markers | unit vector |
+| `prog_x` / `prog_y` / `prog_z` | prograde direction in ship frame, **orbital frame** (`PROGRADE:VECTOR` projected on ship right/up/forward via `VDOT`) — navball markers in ORBIT mode | unit vector |
+| `surf_x` / `surf_y` / `surf_z` | prograde direction in ship frame, **surface frame** (`SHIP:VELOCITY:SURFACE:NORMALIZED` projected the same way; zero vector at rest) — navball markers in SURFACE mode | unit vector |
 | `boot` | `TIME:SECONDS` at script start (rounded) — unique per executor start | s |
 | `has_atm` | `SHIP:BODY:ATM:EXISTS` | bool |
 

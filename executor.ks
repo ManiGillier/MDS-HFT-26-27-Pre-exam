@@ -317,6 +317,22 @@ FUNCTION printTelemetry {
     SET tProgY TO VDOT(tProgVec, tShipUp).
     SET tProgZ TO VDOT(tProgVec, tFacingVec).
 
+    // Surface-frame prograde (KSP navball SURFACE mode). PROGRADE above
+    // is orbital-frame only; KSP lets the pilot switch frames, and the
+    // two genuinely disagree (on the pad, orbital velocity is ~175 m/s
+    // of planetary rotation while surface velocity is ~0).
+    // Zero vector on the pad — the dashboard hides the markers then.
+    SET tSurfVec TO SHIP:VELOCITY:SURFACE.
+    SET tSurfX TO 0.
+    SET tSurfY TO 0.
+    SET tSurfZ TO 0.
+    IF tSurfVec:MAG > 0.01 {
+        SET tSurfVec TO tSurfVec:NORMALIZED.
+        SET tSurfX TO VDOT(tSurfVec, tShipRight).
+        SET tSurfY TO VDOT(tSurfVec, tShipUp).
+        SET tSurfZ TO VDOT(tSurfVec, tFacingVec).
+    }
+
     SET tJson TO "{".
     SET tJson TO tJson + jq("ut") + ":" + jf(tUt, 1) + ",".
     SET tJson TO tJson + jq("boot") + ":" + jf(tMissionStart, 0) + ",".
@@ -359,6 +375,9 @@ FUNCTION printTelemetry {
     SET tJson TO tJson + jq("prog_x") + ":" + jf(tProgX, 3) + ",".
     SET tJson TO tJson + jq("prog_y") + ":" + jf(tProgY, 3) + ",".
     SET tJson TO tJson + jq("prog_z") + ":" + jf(tProgZ, 3) + ",".
+    SET tJson TO tJson + jq("surf_x") + ":" + jf(tSurfX, 3) + ",".
+    SET tJson TO tJson + jq("surf_y") + ":" + jf(tSurfY, 3) + ",".
+    SET tJson TO tJson + jq("surf_z") + ":" + jf(tSurfZ, 3) + ",".
     SET tJson TO tJson + jq("has_atm") + ":" + jq(tHasAtm:TOSTRING).
     SET tJson TO tJson + "}".
 
@@ -368,7 +387,7 @@ FUNCTION printTelemetry {
 // --- main loop ---
 
 CLEARSCREEN.
-PRINT "KMC executor v0.5 — telemetry + commands".
+PRINT "KMC executor v0.6 — telemetry + commands".
 PRINT "Telemetry every " + tTelemPeriod + "s; orders via terminal input.".
 PRINT "".
 
