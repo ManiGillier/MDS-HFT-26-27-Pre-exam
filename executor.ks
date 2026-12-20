@@ -1,11 +1,16 @@
-// executor.ks — KMC telemetry producer
+// executor.ks — KMC telemetry producer + command executor
 // Kerbal Space Program 1 + kOS
 //
 // Prints one telemetry line per second to the terminal, framed as:
 //   <<< {json} >>>
 //
+// Reads order lines typed into the terminal (by the bridge over telnet):
+//   <VERB> <cmdId> [args...]  + Enter
+// Verbs: STAGE | ABORT (event, deduped by cmdId) | GUIDE | THROTTLE (state).
+// Every order is answered with:
+//   ACK <cmdId>  |  ACK <cmdId> DUP  |  NAK <cmdId> <reason>
+//
 // The bridge service parses these lines out of the telnet stream.
-// This script is READ-ONLY: it never reads terminal input.
 //
 // Tested kOS version: TO-FILL-DURING-VALIDATION
 // AI assistance: written by Mistral Vibe, validated in-game by human.
@@ -22,6 +27,10 @@ SET tTelemPeriod TO 1.0.
 SET tLastTelem TO TIME:SECONDS - tTelemPeriod.
 SET tMissionStart TO TIME:SECONDS.
 
+// --- command input state ---
+SET tLine TO "".
+SET tDedup TO LIST().
+
 // --- helpers ---
 
 FUNCTION jf {
@@ -34,6 +43,128 @@ FUNCTION jf {
 FUNCTION jq {
     PARAMETER tStr.
     RETURN """" + tStr + """".
+}
+
+// --- command handling (PLAN.md 4.3 / 4.6) ---
+// Order line format: <VERB> <cmdId> [args...], typed by the bridge.
+// Every order gets ACK <cmdId> (or ACK <cmdId> DUP for deduped event
+// re-deliveries, or NAK <cmdId> <reason> on errors).
+
+FUNCTION dedupSeen {
+    PARAMETER tId.
+    RETURN tDedup:INDEXOF(tId) >= 0.
+}
+
+FUNCTION dedupAdd {
+    PARAMETER tId.
+    IF tDedup:LENGTH >= 32 {
+        tDedup:REMOVE(0).
+    }
+    tDedup:ADD(tId).
+}
+
+FUNCTION handleGuide {
+    PARAMETER tId, tToks.
+    IF tToks:LENGTH < 3 {
+        PRINT "NAK " + tId + " badargs".
+        RETURN.
+    }
+    SET tTarget TO tToks[2]:TOUPPER.
+    IF tTarget = "PROGRADE" {
+        LOCK STEERING TO PROGRADE.
+        PRINT "ACK " + tId.
+    } ELSE IF tTarget = "RETROGRADE" {
+        LOCK STEERING TO RETROGRADE.
+        PRINT "ACK " + tId.
+    } ELSE IF tTarget = "UP" {
+        LOCK STEERING TO UP.
+        PRINT "ACK " + tId.
+    } ELSE IF tTarget = "KILL" {
+        LOCK STEERING TO "kill".
+        PRINT "ACK " + tId.
+    } ELSE IF tTarget = "HEADING" {
+        IF tToks:LENGTH < 5 {
+            PRINT "NAK " + tId + " badargs".
+            RETURN.
+        }
+        SET tH TO tToks[3]:TONUMBER(-999).
+        SET tP TO tToks[4]:TONUMBER(-999).
+        IF tH = -999 OR tP = -999 {
+            PRINT "NAK " + tId + " badnums".
+            RETURN.
+        }
+        // Clamp per PLAN 4.3: pitch [-10, 90], heading [0, 360].
+        IF tP > 90 { SET tP TO 90. }
+        IF tP < -10 { SET tP TO -10. }
+        IF tH < 0 { SET tH TO 0. }
+        IF tH > 360 { SET tH TO 360. }
+        LOCK STEERING TO HEADING(tH, tP).
+        PRINT "ACK " + tId.
+    } ELSE {
+        PRINT "NAK " + tId + " badtarget".
+    }
+}
+
+FUNCTION handleThrottle {
+    PARAMETER tId, tToks.
+    IF tToks:LENGTH < 3 {
+        PRINT "NAK " + tId + " badargs".
+        RETURN.
+    }
+    SET tV TO tToks[2]:TONUMBER(-999).
+    IF tV = -999 {
+        PRINT "NAK " + tId + " badnum".
+        RETURN.
+    }
+    IF tV > 1 { SET tV TO 1. }
+    IF tV < 0 { SET tV TO 0. }
+    LOCK THROTTLE TO tV.
+    PRINT "ACK " + tId.
+}
+
+FUNCTION handleLine {
+    PARAMETER tL.
+    IF tL:LENGTH = 0 { RETURN. }
+    SET tTokens TO tL:SPLIT(" ").
+    IF tTokens:LENGTH < 2 {
+        PRINT "NAK ? badline".
+        RETURN.
+    }
+    SET tVerb TO tTokens[0]:TOUPPER.
+    SET tCmdId TO tTokens[1].
+    IF tCmdId:LENGTH = 0 {
+        PRINT "NAK ? badline".
+        RETURN.
+    }
+
+    IF tVerb = "STAGE" {
+        // Event verb: dedup by cmdId (a duplicate would stage twice).
+        IF dedupSeen(tCmdId) {
+            PRINT "ACK " + tCmdId + " DUP".
+        } ELSE {
+            dedupAdd(tCmdId).
+            STAGE.
+            PRINT "ACK " + tCmdId.
+        }
+    } ELSE IF tVerb = "ABORT" {
+        // Event verb: dedup. Cut throttle and kill rotation.
+        IF dedupSeen(tCmdId) {
+            PRINT "ACK " + tCmdId + " DUP".
+        } ELSE {
+            dedupAdd(tCmdId).
+            LOCK THROTTLE TO 0.
+            LOCK STEERING TO "kill".
+            PRINT "ACK " + tCmdId.
+        }
+    } ELSE IF tVerb = "GUIDE" {
+        // State verb: naturally idempotent, no dedup needed.
+        handleGuide(tCmdId, tTokens).
+    } ELSE IF tVerb = "THROTTLE" {
+        // State verb: naturally idempotent, no dedup needed.
+        handleThrottle(tCmdId, tTokens).
+    } ELSE {
+        PRINT "NAK " + tCmdId + " badverb".
+    }
 }
 
 // --- telemetry ---
@@ -182,11 +313,35 @@ FUNCTION printTelemetry {
 // --- main loop ---
 
 CLEARSCREEN.
-PRINT "KMC executor v0.1 — telemetry only".
-PRINT "Printing telemetry every " + tTelemPeriod + "s.".
+PRINT "KMC executor v0.2 — telemetry + commands".
+PRINT "Telemetry every " + tTelemPeriod + "s; orders via terminal input.".
 PRINT "".
 
+// Flush any stale typed characters (e.g. the "run executor." line).
+TERMINAL:INPUT:CLEAR().
+
 UNTIL FALSE {
+    // --- command input: one char per iteration, non-blocking ---
+    // Input is buffered by kOS (PLAN fact F6), so nothing is lost
+    // while telemetry prints. WAIT 0 yields each frame (~60 chars/s).
+    IF TERMINAL:INPUT:HASCHAR {
+        SET tCh TO TERMINAL:INPUT:GETCHAR().
+        IF tCh = TERMINAL:INPUT:ENTER {
+            handleLine(tLine).
+            SET tLine TO "".
+        } ELSE IF tCh = TERMINAL:INPUT:BACKSPACE {
+            IF tLine:LENGTH > 0 {
+                SET tLine TO tLine:SUBSTRING(0, tLine:LENGTH - 1).
+            }
+        } ELSE {
+            SET tLine TO tLine + tCh.
+            IF tLine:LENGTH > 128 {
+                SET tLine TO "".
+            }
+        }
+    }
+
+    // --- telemetry ~1 Hz ---
     IF TIME:SECONDS - tLastTelem >= tTelemPeriod {
         SET tLastTelem TO TIME:SECONDS.
         printTelemetry().
