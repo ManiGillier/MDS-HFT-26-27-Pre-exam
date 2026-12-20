@@ -262,7 +262,10 @@ async function refreshOutboxStats() {
 function updateSteeringUI(p) {
     const mode = (p && p.steering) || "NONE";
     const label = document.getElementById("steer-mode");
-    if (label) label.textContent = "steering: " + mode;
+    if (label) {
+        label.textContent = mode;
+        label.classList.toggle("fma-on", mode !== "NONE");
+    }
     document.querySelectorAll(".cmd-guide[data-target]").forEach(btn => {
         btn.classList.toggle("active", btn.dataset.target === mode);
     });

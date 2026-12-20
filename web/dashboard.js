@@ -47,19 +47,13 @@ function updateGauges(p) {
     document.getElementById("t-met").textContent = fmtTime(p.met);
     document.getElementById("t-status").textContent = p.status || "---";
     document.getElementById("t-stage").textContent = p.stage ?? "-";
-    document.getElementById("t-throttle").textContent = fmt(p.throttle, 0) + "%";
 
-    // Throttle as percentage
+    // FMA annunciators
     if (p.throttle !== null && p.throttle !== undefined) {
         document.getElementById("t-throttle").textContent = Math.round(p.throttle * 100) + "%";
     }
 
-    // Primary gauges
-    document.getElementById("g-alt-asl").textContent = fmtBig(p.alt_asl);
-    document.getElementById("g-alt-agl").textContent = fmtBig(p.alt_agl);
-    document.getElementById("g-vel-orbit").textContent = fmt(p.vel_orbit, 1);
-    document.getElementById("g-vel-surface").textContent = fmt(p.vel_surface, 1);
-    document.getElementById("g-vel-vert").textContent = fmt(p.vel_vert, 1);
+    // Systems column (altitude/velocity now live on the PFD tapes)
     document.getElementById("g-apo").textContent = fmtBig(p.apo);
     document.getElementById("g-peri").textContent = fmtBig(p.peri);
     document.getElementById("g-dv-total").textContent = fmtBig(p.dv_total);
@@ -88,13 +82,10 @@ function updateGauges(p) {
     document.getElementById("t-lat").textContent = fmt(p.lat, 4) + "°";
     document.getElementById("t-lon").textContent = fmt(p.lon, 4) + "°";
 
-    // Attitude readouts + navball (redrawn on every sample)
-    const hasAtt = p.pitch !== null && p.pitch !== undefined;
-    document.getElementById("a-heading").textContent = hasAtt ? fmt(p.heading, 1) + "°" : "---";
-    document.getElementById("a-cardinal").textContent = hasAtt ? cardinal(p.heading || 0) : "---";
-    document.getElementById("a-pitch").textContent = hasAtt ? fmt(p.pitch, 1) + "°" : "---";
-    document.getElementById("a-roll").textContent = hasAtt ? fmt(p.roll, 1) + "°" : "---";
+    // On-glass instruments (PFD): navball, tapes, heading ribbon, context panel
     drawNavball(p);
+    drawTapes(p);
+    drawHdgRibbon(p);
     updateContextPanel();
 }
 
@@ -398,6 +389,8 @@ function redrawAllPlots() {
     drawAltitudePlot();
     drawGroundTrack();
     drawNavball();
+    drawTapes();
+    drawHdgRibbon();
     updateContextPanel();
 }
 
@@ -450,6 +443,258 @@ function drawDirMarker(ctx, cx, cy, R, x, y, z, color, label) {
     ctx.globalAlpha = 1.0;
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
+}
+
+// ---- PFD tapes + heading ribbon (airliner style) ----
+
+// Pick a "nice" tick step (1/2/5 × 10^n) for a given span.
+function niceStep(span, targetTicks) {
+    const raw = span / Math.max(1, targetTicks);
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const norm = raw / mag;
+    let mult;
+    if (norm < 1.5) mult = 1;
+    else if (norm < 3.5) mult = 2;
+    else if (norm < 7.5) mult = 5;
+    else mult = 10;
+    return mult * mag;
+}
+
+// Smallest signed difference a-b in degrees, wrapped to [-180, 180].
+function angleDiff(a, b) {
+    return ((a - b) % 360 + 540) % 360 - 180;
+}
+
+// Generic vertical tape: scrolling ticks, current value in a center box
+// with a pointer to the tape. Optional VSI strip on the right edge.
+function drawVerticalTape(canvasId, value, cfg) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const { ctx, width, height } = setupCanvas(canvas);
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = "#0d1117";
+    ctx.fillRect(0, 0, width, height);
+
+    const hasVsi = cfg.vsi !== null && cfg.vsi !== undefined;
+    const vsiW = hasVsi ? 26 : 0;
+    const tapeW = width - vsiW;
+    const hasData = value !== null && value !== undefined && !isNaN(value);
+    const v = hasData ? value : 0;
+    const span = cfg.span(v);
+    const step = niceStep(span, 5);
+    const cy = height / 2;
+    const ppu = (height / 2 - 30) / span;
+
+    // Title
+    ctx.fillStyle = "#8b949e";
+    ctx.font = "8px sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(cfg.title, 4, 3);
+
+    // Tape edge line
+    ctx.strokeStyle = "#30363d";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(tapeW - 6, 14);
+    ctx.lineTo(tapeW - 6, height - 16);
+    ctx.stroke();
+
+    // Ticks + labels (every other tick labeled)
+    ctx.font = "8.5px sans-serif";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    const start = Math.ceil((v - span) / step) * step;
+    let i = 0;
+    for (let t = start; t <= v + span; t += step, i++) {
+        const y = cy - (t - v) * ppu;
+        if (y < 16 || y > height - 18) continue;
+        ctx.strokeStyle = "#8b949e";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(tapeW - 6, y);
+        ctx.lineTo(tapeW - 12, y);
+        ctx.stroke();
+        if (i % 2 === 0) {
+            ctx.fillStyle = "#8b949e";
+            ctx.fillText(cfg.tickFormat(t), tapeW - 15, y);
+        }
+    }
+
+    // Center value box + pointer (drawn over the tape, PFD style)
+    const boxH = 24;
+    ctx.fillStyle = "#161b22";
+    ctx.strokeStyle = "#58a6ff";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.rect(2, cy - boxH / 2, tapeW - 16, boxH);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#58a6ff";
+    ctx.beginPath();
+    ctx.moveTo(tapeW - 14, cy);
+    ctx.lineTo(tapeW - 6, cy - 5);
+    ctx.lineTo(tapeW - 6, cy + 5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = hasData ? "#e6edf3" : "#8b949e";
+    ctx.font = "bold 14px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(hasData ? cfg.boxFormat(v) : "---", (tapeW - 14) / 2, cy + 1);
+
+    // Sub line (bottom-left)
+    if (cfg.sub) {
+        ctx.fillStyle = "#8b949e";
+        ctx.font = "8.5px sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(cfg.sub, 4, height - 3);
+    }
+
+    // VSI strip (vertical speed indicator, right edge)
+    if (hasVsi) {
+        const vx = width - vsiW / 2;
+        ctx.fillStyle = "#161b22";
+        ctx.fillRect(width - vsiW, 14, vsiW, height - 30);
+        ctx.strokeStyle = "#30363d";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(vx, 18);
+        ctx.lineTo(vx, height - 20);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(vx - 5, cy);
+        ctx.lineTo(vx + 5, cy);
+        ctx.stroke();
+        const clamped = Math.max(-150, Math.min(150, cfg.vsi));
+        const ny = cy - (clamped / 150) * (height / 2 - 34);
+        ctx.strokeStyle = "#3fb950";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(vx, cy);
+        ctx.lineTo(vx, ny);
+        ctx.stroke();
+        ctx.fillStyle = "#8b949e";
+        ctx.font = "8px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.fillText("VSI", vx, 16);
+        ctx.textBaseline = "bottom";
+        ctx.fillText((cfg.vsi > 0 ? "+" : "") + cfg.vsi.toFixed(0), vx, height - 16);
+    }
+}
+
+// Both tapes, fed from one telemetry payload.
+function drawTapes(p) {
+    if (!p) p = history.length > 0 ? history[history.length - 1].payload : null;
+    const hasVel = p && p.vel_orbit !== null && p.vel_orbit !== undefined;
+    const hasAlt = p && p.alt_asl !== null && p.alt_asl !== undefined;
+
+    drawVerticalTape("tape-vel", hasVel ? p.vel_orbit : null, {
+        title: "VEL m/s",
+        span: (v) => Math.max(40, Math.abs(v) * 0.25),
+        boxFormat: (v) => v.toFixed(0),
+        tickFormat: (t) => String(Math.round(t)),
+        sub: hasVel && p.vel_surface !== null && p.vel_surface !== undefined
+            ? "SFC " + p.vel_surface.toFixed(0) : "",
+        vsi: null,
+    });
+
+    drawVerticalTape("tape-alt", hasAlt ? p.alt_asl : null, {
+        title: "ALT m",
+        span: (v) => Math.max(200, Math.abs(v) * 0.25),
+        boxFormat: (v) => fmtBig(v),
+        tickFormat: (t) => fmtBig(t),
+        sub: hasAlt && p.alt_agl !== null && p.alt_agl !== undefined
+            ? "AGL " + fmtBig(p.alt_agl) : "",
+        vsi: (p && p.vel_vert !== null && p.vel_vert !== undefined) ? p.vel_vert : null,
+    });
+}
+
+// Horizontal heading ribbon under the navball: scrolling compass tape,
+// current heading in a center box, selected-heading bug (cyan).
+function drawHdgRibbon(p) {
+    const canvas = document.getElementById("ribbon-hdg");
+    if (!canvas) return;
+    if (!p) p = history.length > 0 ? history[history.length - 1].payload : null;
+    const { ctx, width, height } = setupCanvas(canvas);
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = "#0d1117";
+    ctx.fillRect(0, 0, width, height);
+
+    const hasData = p && p.heading !== null && p.heading !== undefined;
+    const hdg = hasData ? ((p.heading % 360) + 360) % 360 : 0;
+    const cx = width / 2;
+    const ppd = width / 140;  // visible window: ±70°
+    const cardinals = { 0: "N", 90: "E", 180: "S", 270: "W" };
+
+    // Tape baseline
+    ctx.strokeStyle = "#30363d";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, height - 4);
+    ctx.lineTo(width, height - 4);
+    ctx.stroke();
+
+    // Ticks every 5°, labels every 30° (cardinals lettered)
+    for (let d = -70; d <= 70; d += 5) {
+        const x = cx + d * ppd;
+        if (x < 2 || x > width - 2) continue;
+        const hh = (((hdg + d) % 360) + 360) % 360;
+        const isCardinal = hh % 90 === 0;
+        const isLabel = hh % 30 === 0;
+        ctx.strokeStyle = isCardinal ? "#e6edf3" : "#8b949e";
+        ctx.lineWidth = isCardinal ? 2 : 1;
+        ctx.beginPath();
+        ctx.moveTo(x, height - 4);
+        ctx.lineTo(x, height - (isLabel ? 13 : 8));
+        ctx.stroke();
+        if (isLabel) {
+            ctx.fillStyle = isCardinal ? "#e6edf3" : "#8b949e";
+            ctx.font = (isCardinal ? "bold " : "") + "9px sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "top";
+            const lbl = isCardinal ? cardinals[hh] : String(Math.round(hh) % 360).padStart(3, "0");
+            ctx.fillText(lbl, x, 1);
+        }
+    }
+
+    // Selected-heading bug (follows the HDG dial)
+    const bugD = angleDiff(cmdDial.heading, hdg);
+    if (Math.abs(bugD) <= 70) {
+        const x = cx + bugD * ppd;
+        ctx.fillStyle = "#58a6ff";
+        ctx.beginPath();
+        ctx.moveTo(x, height - 5);
+        ctx.lineTo(x - 5, height - 13);
+        ctx.lineTo(x + 5, height - 13);
+        ctx.closePath();
+        ctx.fill();
+    }
+
+    // Center value box + pointer
+    const boxW = 58, boxH = 20;
+    ctx.fillStyle = "#161b22";
+    ctx.strokeStyle = "#e6edf3";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.rect(cx - boxW / 2, height - 4 - boxH - 8, boxW, boxH);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#e6edf3";
+    ctx.beginPath();
+    ctx.moveTo(cx, height - 4);
+    ctx.lineTo(cx - 4, height - 12);
+    ctx.lineTo(cx + 4, height - 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = hasData ? "#e6edf3" : "#8b949e";
+    ctx.font = "bold 12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    const hdgTxt = hasData ? String(Math.round(hdg) % 360).padStart(3, "0") + "°" : "---";
+    ctx.fillText(hdgTxt, cx, height - 4 - boxH / 2 - 8);
 }
 
 function drawNavball(p) {
@@ -607,6 +852,19 @@ function drawNavball(p) {
     ctx.beginPath();
     ctx.arc(cx, cy, 3.5, 0, Math.PI * 2);
     ctx.fill();
+
+    // On-glass attitude readouts (PFD style, top corners)
+    if (hasData) {
+        ctx.font = "bold 10px sans-serif";
+        ctx.fillStyle = "#e6edf3";
+        ctx.textBaseline = "top";
+        ctx.textAlign = "left";
+        ctx.fillText("PITCH " + (pitch >= 0 ? "+" : "") + pitch.toFixed(1) + "°", 6, 4);
+        ctx.textAlign = "right";
+        ctx.fillText("ROLL " + (roll >= 0 ? "+" : "") + roll.toFixed(1) + "°", width - 6, 4);
+        ctx.textAlign = "left";
+        ctx.textBaseline = "alphabetic";
+    }
 
     if (!hasData) {
         drawNoData(ctx, width, height, "No attitude data");

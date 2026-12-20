@@ -7,218 +7,137 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <header>
-        <h1>KMC <span class="subtitle">kOS Mission Control</span></h1>
+    <!-- Top bar: identity, status, mission clock, link -->
+    <header id="topbar">
+        <h1>KMC</h1>
+        <div class="tb-stat"><label>VESSEL</label><value id="t-status">---</value></div>
+        <div class="tb-stat tb-met"><label>MET</label><value id="t-met">--:--:--</value></div>
+        <div class="tb-stat"><label>STAGE</label><value id="t-stage">-</value></div>
+        <span id="footer-stats" class="tb-dim"></span>
         <div id="connection-status" class="status disconnected">
             <span class="dot"></span>
             <span id="status-text">Connecting...</span>
         </div>
     </header>
 
-    <main>
-        <!-- Status bar -->
-        <section id="status-bar">
-            <div class="stat">
-                <label>Mission Time</label>
-                <value id="t-met">--:--:--</value>
-            </div>
-            <div class="stat">
-                <label>Status</label>
-                <value id="t-status">---</value>
-            </div>
-            <div class="stat">
-                <label>Stage</label>
-                <value id="t-stage">-</value>
-            </div>
-            <div class="stat">
-                <label>Throttle</label>
-                <value id="t-throttle">-</value>
-            </div>
-        </section>
+    <!-- FMA: flight mode annunciators (airliner style) -->
+    <div id="fma">
+        <div class="fma-box fma-steer">STEER&nbsp;<value id="steer-mode">---</value></div>
+        <div class="fma-box">THR&nbsp;<value id="t-throttle">-</value></div>
+        <div class="fma-box">Q&nbsp;<value id="g-q">---</value></div>
+        <div class="fma-box">G&nbsp;<value id="g-force">---</value></div>
+    </div>
 
-        <!-- Primary gauges -->
-        <section id="gauges-primary">
-            <div class="gauge-card">
-                <label>Altitude ASL</label>
-                <div class="gauge-value"><span id="g-alt-asl">---</span><small>m</small></div>
-                <div class="gauge-sub">AGL: <span id="g-alt-agl">---</span> m</div>
-            </div>
-            <div class="gauge-card">
-                <label>Velocity</label>
-                <div class="gauge-value"><span id="g-vel-orbit">---</span><small>m/s</small></div>
-                <div class="gauge-sub">Surface: <span id="g-vel-surface">---</span> m/s</div>
-                <div class="gauge-sub">Vertical: <span id="g-vel-vert">---</span> m/s</div>
-            </div>
-            <div class="gauge-card">
-                <label>Apoapsis</label>
-                <div class="gauge-value"><span id="g-apo">---</span><small>m</small></div>
-                <div class="gauge-sub">Periapsis: <span id="g-peri">---</span> m</div>
-            </div>
-            <div class="gauge-card">
-                <label>Delta-V Total</label>
-                <div class="gauge-value"><span id="g-dv-total">---</span><small>m/s</small></div>
-                <div class="gauge-sub">Stage: <span id="g-dv-stage">---</span> m/s</div>
-                <div class="gauge-sub">Vac: <span id="g-dv-vac">---</span> m/s</div>
-            </div>
-        </section>
+    <!-- Main row: velocity tape | navball + PiP insets + heading ribbon | altitude tape + VSI | systems -->
+    <main id="main-row">
+        <div class="tape-cell"><canvas id="tape-vel"></canvas></div>
 
-        <!-- Attitude / navball + ascent profile -->
-        <section id="attitude-section">
-            <div class="plot-card attitude-card">
-                <h2>Attitude &amp; Ascent</h2>
-                <div class="attitude-flex">
-                    <canvas id="navball" width="300" height="300"></canvas>
-                    <div class="attitude-readouts">
-                        <div class="stat">
-                            <label>Heading</label>
-                            <value id="a-heading">---</value>
-                            <div class="gauge-sub" id="a-cardinal">---</div>
-                        </div>
-                        <div class="stat">
-                            <label>Pitch</label>
-                            <value id="a-pitch">---</value>
-                        </div>
-                        <div class="stat">
-                            <label>Roll</label>
-                            <value id="a-roll">---</value>
-                        </div>
-                    </div>
-                    <div class="ascent-wrap">
-                        <div id="panel-mode" class="panel-mode">ASCENT PROFILE</div>
-                        <canvas id="ascent" width="460" height="300"></canvas>
-                        <canvas id="orbitpanel" width="460" height="300" style="display:none"></canvas>
-                        <div class="ascent-legend" id="ascent-legend">
-                            <span class="lg-flow">— flown</span>
-                            <span class="lg-proj">- - predicted (engines off)</span>
-                            <span class="lg-apo">- - apoapsis</span>
-                        </div>
-                        <div class="ascent-legend" id="orbit-legend" style="display:none">
-                            <span>Inc: <b id="o-incl">---</b>°</span>
-                            <span>Ecc: <b id="o-ecc">---</b></span>
-                            <span class="lg-vessel">● vessel position</span>
-                        </div>
-                    </div>
+        <div id="ball-cell">
+            <div id="ball-stack">
+                <canvas id="navball"></canvas>
+                <canvas id="ribbon-hdg"></canvas>
+            </div>
+            <!-- PiP inset: ground track (lower-left, overlaps ball corner when narrow) -->
+            <div id="pip-ground" class="pip">
+                <canvas id="plot-ground"></canvas>
+                <div class="pip-label">GRND <span id="t-lat">---</span> <span id="t-lon">---</span></div>
+            </div>
+            <!-- PiP inset: contextual ascent/orbit panel (lower-right) -->
+            <div id="pip-ascent" class="pip">
+                <div id="panel-mode" class="panel-mode">ASCENT PROFILE</div>
+                <canvas id="ascent"></canvas>
+                <canvas id="orbitpanel" style="display:none"></canvas>
+                <div class="ascent-legend" id="ascent-legend">
+                    <span class="lg-flow">— flown</span>
+                    <span class="lg-proj">- - predicted</span>
+                    <span class="lg-apo">- - apoapsis</span>
+                </div>
+                <div class="ascent-legend" id="orbit-legend" style="display:none">
+                    <span>Inc <b id="o-incl">---</b>°</span>
+                    <span>Ecc <b id="o-ecc">---</b></span>
+                    <span class="lg-vessel">● vessel</span>
                 </div>
             </div>
-        </section>
+        </div>
 
-        <!-- Commands -->
-        <section id="commands-section">
-            <div class="plot-card">
-                <h2>Commands</h2>
-                <div class="cmd-row">
-                    <button id="btn-stage" class="cmd-btn cmd-event">STAGE</button>
-                    <button id="btn-abort" class="cmd-btn cmd-abort">ABORT</button>
-                    <span class="cmd-sep"></span>
-                    <button class="cmd-btn cmd-guide" data-target="PROGRADE">PROGRADE</button>
-                    <button class="cmd-btn cmd-guide" data-target="RETROGRADE">RETROGRADE</button>
-                    <button class="cmd-btn cmd-guide" data-target="UP">UP</button>
-                    <button class="cmd-btn cmd-guide" data-target="KILL">KILL</button>
-                    <span class="cmd-sep"></span>
-                    <span id="steer-mode" class="steer-mode">steering: ---</span>
-                </div>
-                <div class="cmd-row cmd-dials">
-                    <div class="dial-wrap">
-                        <canvas id="dial-hdg" class="dial" width="130" height="130"></canvas>
-                        <label class="cmd-label">HDG</label>
-                    </div>
-                    <div class="dial-wrap">
-                        <canvas id="dial-pitch" class="dial" width="130" height="130"></canvas>
-                        <label class="cmd-label">PITCH</label>
-                    </div>
-                    <div class="dial-wrap">
-                        <canvas id="dial-roll" class="dial" width="130" height="130"></canvas>
-                        <label class="cmd-label">ROLL</label>
-                    </div>
-                    <span class="cmd-sep"></span>
-                    <label class="cmd-label">THROTTLE</label>
-                    <input id="in-throttle" type="range" min="0" max="100" step="5" value="0" class="cmd-slider">
-                    <span id="lbl-throttle" class="cmd-value">0%</span>
-                </div>
-                <div id="cmd-console" class="cmd-console"></div>
-            </div>
-        </section>
+        <div class="tape-cell tape-alt-cell"><canvas id="tape-alt"></canvas></div>
 
-        <!-- Outbox (Pattern A window) -->
-        <section id="outbox-section">
-            <div class="plot-card">
-                <h2>Outbox <span class="subtitle">durable outbox + idempotent delivery</span></h2>
-                <div id="outbox-stats" class="outbox-stats">---</div>
-                <table class="outbox-table">
-                    <thead>
-                        <tr>
-                            <th>ID</th><th>Verb</th><th>Args</th><th>Class</th>
-                            <th>Status</th><th>Attempts</th><th>Updated</th>
-                        </tr>
-                    </thead>
-                    <tbody id="outbox-body">
-                        <tr><td colspan="7" class="outbox-empty">No commands yet</td></tr>
-                    </tbody>
-                </table>
-            </div>
-        </section>
-
-        <!-- Secondary gauges -->
-        <section id="gauges-secondary">
-            <div class="gauge-card small">
-                <label>Fuel (LF)</label>
-                <div class="gauge-value"><span id="g-fuel">---</span></div>
-                <div class="gauge-bar"><div id="bar-fuel" class="bar-fill"></div></div>
-                <div class="gauge-sub">of <span id="g-fuel-max">---</span></div>
-            </div>
-            <div class="gauge-card small">
-                <label>Oxidizer</label>
-                <div class="gauge-value"><span id="g-oxidizer">---</span></div>
-                <div class="gauge-bar"><div id="bar-oxidizer" class="bar-fill"></div></div>
-                <div class="gauge-sub">of <span id="g-oxidizer-max">---</span></div>
-            </div>
-            <div class="gauge-card small">
-                <label>Mass</label>
-                <div class="gauge-value"><span id="g-mass">---</span><small>t</small></div>
-            </div>
-            <div class="gauge-card small">
-                <label>Thrust</label>
-                <div class="gauge-value"><span id="g-thrust">---</span><small>kN</small></div>
-            </div>
-            <div class="gauge-card small">
-                <label>Dynamic Q</label>
-                <div class="gauge-value"><span id="g-q">---</span><small>atm</small></div>
-            </div>
-            <div class="gauge-card small">
-                <label>G-Force</label>
-                <div class="gauge-value"><span id="g-force">---</span><small>g</small></div>
-            </div>
-        </section>
-
-        <!-- Trajectory plots -->
-        <section id="plots">
-            <div class="plot-card">
-                <h2>Altitude vs Time</h2>
-                <canvas id="plot-altitude" width="600" height="250"></canvas>
-            </div>
-            <div class="plot-card">
-                <h2>Ground Track</h2>
-                <canvas id="plot-ground" width="600" height="250"></canvas>
-            </div>
-        </section>
-
-        <!-- Position -->
-        <section id="position-section">
-            <div class="stat">
-                <label>Latitude</label>
-                <value id="t-lat">---</value>
-            </div>
-            <div class="stat">
-                <label>Longitude</label>
-                <value id="t-lon">---</value>
-            </div>
-        </section>
+        <div id="sys-col">
+            <div class="sys-row"><label>AP</label><value id="g-apo">---</value></div>
+            <div class="sys-row"><label>PE</label><value id="g-peri">---</value></div>
+            <div class="sys-sep"></div>
+            <div class="sys-row"><label>DV TOT</label><value id="g-dv-total">---</value></div>
+            <div class="sys-row"><label>DV STG</label><value id="g-dv-stage">---</value></div>
+            <div class="sys-row"><label>DV VAC</label><value id="g-dv-vac">---</value></div>
+            <div class="sys-sep"></div>
+            <div class="sys-row"><label>LF</label><value><span id="g-fuel">---</span><small>/<span id="g-fuel-max">---</span></small></value></div>
+            <div class="gauge-bar"><div id="bar-fuel" class="bar-fill"></div></div>
+            <div class="sys-row"><label>OX</label><value><span id="g-oxidizer">---</span><small>/<span id="g-oxidizer-max">---</span></small></value></div>
+            <div class="gauge-bar"><div id="bar-oxidizer" class="bar-fill"></div></div>
+            <div class="sys-sep"></div>
+            <div class="sys-row"><label>MASS</label><value id="g-mass">---</value></div>
+            <div class="sys-row"><label>THRUST</label><value id="g-thrust">---</value></div>
+        </div>
     </main>
 
-    <footer>
-        <span>KMC v0.1.0 — telemetry milestone</span>
-        <span id="footer-stats"></span>
-    </footer>
+    <!-- Strip chart: altitude vs time (wide + short, telemetry style) -->
+    <section id="strip-row">
+        <canvas id="plot-altitude"></canvas>
+    </section>
+
+    <!-- Command bar: events, guidance, attitude dials, throttle -->
+    <section id="cmd-bar">
+        <div class="cmd-group">
+            <button id="btn-stage" class="cmd-btn cmd-event">STAGE</button>
+            <button id="btn-abort" class="cmd-btn cmd-abort">ABORT</button>
+        </div>
+        <div class="cmd-group">
+            <button class="cmd-btn cmd-guide" data-target="PROGRADE">PROGRADE</button>
+            <button class="cmd-btn cmd-guide" data-target="RETROGRADE">RETROGRADE</button>
+            <button class="cmd-btn cmd-guide" data-target="UP">UP</button>
+            <button class="cmd-btn cmd-guide" data-target="KILL">KILL</button>
+        </div>
+        <div class="cmd-group cmd-dials">
+            <div class="dial-wrap">
+                <canvas id="dial-hdg" class="dial" width="130" height="130"></canvas>
+                <label class="cmd-label">HDG</label>
+            </div>
+            <div class="dial-wrap">
+                <canvas id="dial-pitch" class="dial" width="130" height="130"></canvas>
+                <label class="cmd-label">PITCH</label>
+            </div>
+            <div class="dial-wrap">
+                <canvas id="dial-roll" class="dial" width="130" height="130"></canvas>
+                <label class="cmd-label">ROLL</label>
+            </div>
+        </div>
+        <div class="cmd-group">
+            <label class="cmd-label">THROTTLE</label>
+            <input id="in-throttle" type="range" min="0" max="100" step="5" value="0" class="cmd-slider">
+            <span id="lbl-throttle" class="cmd-value">0%</span>
+        </div>
+    </section>
+
+    <!-- Bottom row: console + outbox -->
+    <section id="bottom-row">
+        <div id="console-cell">
+            <div id="cmd-console" class="cmd-console"></div>
+        </div>
+        <div id="outbox-cell">
+            <div id="outbox-stats" class="outbox-stats">---</div>
+            <table class="outbox-table">
+                <thead>
+                    <tr>
+                        <th>ID</th><th>Verb</th><th>Args</th><th>Class</th>
+                        <th>Status</th><th>Att</th><th>Updated</th>
+                    </tr>
+                </thead>
+                <tbody id="outbox-body">
+                    <tr><td colspan="7" class="outbox-empty">No commands yet</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
 
     <script src="dashboard.js"></script>
     <script src="app.js"></script>

@@ -110,11 +110,40 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
 - **Navball** shows prograde (green `P`) and retrograde (yellow `R`)
   markers projected from the ship-frame prograde vector (rim-clamped at
   45% alpha when behind the sphere), plus a jet-style heading bug
-  (cyan square) at the dial-selected heading.
+  (cyan square) at the dial-selected heading. Pitch/roll readouts are
+  drawn on-glass at the ball's top corners.
 - **Contextual attitude panel** next to the navball: ascent profile
   (altitude vs time + ballistic prediction) below 100 km ASL, orbital
   profile (orbit diagram with the vessel's real position from true
   anomaly) at 100 km and above.
+
+### PFD layout (single screen)
+
+The dashboard is a single-screen Primary Flight Display inspired by
+airliner PFDs and rocket telemetry webcasts — everything fits a
+standard window without page scroll (100vh CSS grid; very short
+windows fall back to scrolling):
+
+- **Top bar**: vessel status, mission-elapsed-time clock, stage,
+  session stats, connection LED.
+- **FMA strip** (flight mode annunciators): active steering mode
+  (green when locked), throttle %, dynamic pressure, G-force.
+- **Velocity tape** (left of the navball) and **altitude tape with
+  VSI strip** (right): airliner-style scrolling tapes with the current
+  value in a center box; surface velocity / AGL as sub-lines.
+- **Heading ribbon** under the navball: scrolling compass tape with
+  the current heading in a center box and the dial-selected heading
+  bug.
+- **PiP insets** overlapping the navball's lower corners: ground track
+  (with lat/lon) on the left, contextual ascent/orbit panel on the
+  right.
+- **Systems column** (right edge): apoapsis/periapsis, delta-v
+  (total/stage/vac), fuel + oxidizer bars, mass, thrust.
+- **Strip chart** (full width): altitude vs time with ballistic
+  prediction.
+- **Command bar**: event/guide buttons, the three attitude dials,
+  throttle slider.
+- **Bottom row**: command console + durable outbox side by side.
 
 ## Telemetry fields
 
