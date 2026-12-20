@@ -374,7 +374,11 @@ FUNCTION printTelemetry {
     // ref: horizontal north / horizontal east / local up in world frame.
     SET tNavUp TO UP:VECTOR:NORMALIZED.
     SET tNavN TO VXCL(tNavUp, NORTH:VECTOR).
-    SET tNavE TO VXCL(tNavUp, EAST:VECTOR).
+    // kOS v1.6.0.1 has no EAST builtin (runtime error "Undefined
+    // Variable Name 'east'") — HEADING(90,0) is due east and horizontal
+    // by construction (KSP compass: 0=N, 90=E, 180=S, 270=W).
+    SET tNavEDir TO HEADING(90, 0).
+    SET tNavE TO VXCL(tNavUp, tNavEDir:VECTOR).
     IF tNavN:MAG > 0.01 {
         SET tNavN TO tNavN:NORMALIZED.
     } ELSE {
@@ -452,7 +456,7 @@ FUNCTION printTelemetry {
 // --- main loop ---
 
 CLEARSCREEN.
-PRINT "KMC executor v0.8 — telemetry + commands".
+PRINT "KMC executor v0.8.1 — telemetry + commands".
 PRINT "Telemetry every " + tTelemPeriod + "s; orders via terminal input.".
 PRINT "".
 
