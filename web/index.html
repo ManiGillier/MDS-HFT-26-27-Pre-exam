@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KMC — kOS Mission Control</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header>
+        <h1>KMC <span class="subtitle">kOS Mission Control</span></h1>
+        <div id="connection-status" class="status disconnected">
+            <span class="dot"></span>
+            <span id="status-text">Connecting...</span>
+        </div>
+    </header>
+
+    <main>
+        <!-- Status bar -->
+        <section id="status-bar">
+            <div class="stat">
+                <label>Mission Time</label>
+                <value id="t-met">--:--:--</value>
+            </div>
+            <div class="stat">
+                <label>Status</label>
+                <value id="t-status">---</value>
+            </div>
+            <div class="stat">
+                <label>Stage</label>
+                <value id="t-stage">-</value>
+            </div>
+            <div class="stat">
+                <label>Throttle</label>
+                <value id="t-throttle">-</value>
+            </div>
+        </section>
+
+        <!-- Primary gauges -->
+        <section id="gauges-primary">
+            <div class="gauge-card">
+                <label>Altitude ASL</label>
+                <div class="gauge-value"><span id="g-alt-asl">---</span><small>m</small></div>
+                <div class="gauge-sub">AGL: <span id="g-alt-agl">---</span> m</div>
+            </div>
+            <div class="gauge-card">
+                <label>Velocity</label>
+                <div class="gauge-value"><span id="g-vel-orbit">---</span><small>m/s</small></div>
+                <div class="gauge-sub">Surface: <span id="g-vel-surface">---</span> m/s</div>
+                <div class="gauge-sub">Vertical: <span id="g-vel-vert">---</span> m/s</div>
+            </div>
+            <div class="gauge-card">
+                <label>Apoapsis</label>
+                <div class="gauge-value"><span id="g-apo">---</span><small>m</small></div>
+                <div class="gauge-sub">Periapsis: <span id="g-peri">---</span> m</div>
+            </div>
+            <div class="gauge-card">
+                <label>Delta-V Total</label>
+                <div class="gauge-value"><span id="g-dv-total">---</span><small>m/s</small></div>
+                <div class="gauge-sub">Stage: <span id="g-dv-stage">---</span> m/s</div>
+                <div class="gauge-sub">Vac: <span id="g-dv-vac">---</span> m/s</div>
+            </div>
+        </section>
+
+        <!-- Secondary gauges -->
+        <section id="gauges-secondary">
+            <div class="gauge-card small">
+                <label>Fuel (LF)</label>
+                <div class="gauge-value"><span id="g-fuel">---</span></div>
+                <div class="gauge-bar"><div id="bar-fuel" class="bar-fill"></div></div>
+                <div class="gauge-sub">of <span id="g-fuel-max">---</span></div>
+            </div>
+            <div class="gauge-card small">
+                <label>Oxidizer</label>
+                <div class="gauge-value"><span id="g-oxidizer">---</span></div>
+                <div class="gauge-bar"><div id="bar-oxidizer" class="bar-fill"></div></div>
+                <div class="gauge-sub">of <span id="g-oxidizer-max">---</span></div>
+            </div>
+            <div class="gauge-card small">
+                <label>Mass</label>
+                <div class="gauge-value"><span id="g-mass">---</span><small>t</small></div>
+            </div>
+            <div class="gauge-card small">
+                <label>Thrust</label>
+                <div class="gauge-value"><span id="g-thrust">---</span><small>kN</small></div>
+            </div>
+            <div class="gauge-card small">
+                <label>Dynamic Q</label>
+                <div class="gauge-value"><span id="g-q">---</span><small>atm</small></div>
+            </div>
+            <div class="gauge-card small">
+                <label>G-Force</label>
+                <div class="gauge-value"><span id="g-force">---</span><small>g</small></div>
+            </div>
+        </section>
+
+        <!-- Trajectory plots -->
+        <section id="plots">
+            <div class="plot-card">
+                <h2>Altitude vs Time</h2>
+                <canvas id="plot-altitude" width="600" height="250"></canvas>
+            </div>
+            <div class="plot-card">
+                <h2>Ground Track</h2>
+                <canvas id="plot-ground" width="600" height="250"></canvas>
+            </div>
+        </section>
+
+        <!-- Orbit diagram -->
+        <section id="orbit-section">
+            <div class="plot-card">
+                <h2>Orbit</h2>
+                <canvas id="plot-orbit" width="600" height="300"></canvas>
+                <div class="orbit-info">
+                    <span>Inc: <b id="o-incl">---</b>°</span>
+                    <span>Ecc: <b id="o-ecc">---</b></span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Position -->
+        <section id="position-section">
+            <div class="stat">
+                <label>Latitude</label>
+                <value id="t-lat">---</value>
+            </div>
+            <div class="stat">
+                <label>Longitude</label>
+                <value id="t-lon">---</value>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <span>KMC v0.1.0 — telemetry milestone</span>
+        <span id="footer-stats"></span>
+    </footer>
+
+    <script src="dashboard.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

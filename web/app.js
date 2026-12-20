@@ -1,0 +1,118 @@
+/* KMC Mission Control — main app: WebSocket connection + data flow */
+
+"use strict";
+
+// Core-api is on a different port (8000). The web server proxies /api/*
+// but WebSocket connects directly.
+const CORE_API_HOST = window.location.hostname;
+const CORE_API_PORT = "8000";
+const WS_URL = `ws://${CORE_API_HOST}:${CORE_API_PORT}/ws/telemetry`;
+const API_BASE = `/api`;  // proxied by web server
+
+let ws = null;
+let reconnectDelay = 1000;
+let reconnectTimer = null;
+
+function setStatus(status, text) {
+    const el = document.getElementById("connection-status");
+    const textEl = document.getElementById("status-text");
+    el.className = "status " + status;
+    textEl.textContent = text;
+}
+
+function connect() {
+    setStatus("connecting", "Connecting...");
+
+    ws = new WebSocket(WS_URL);
+
+    ws.onopen = () => {
+        setStatus("connected", "Live");
+        reconnectDelay = 1000;
+        console.log("WebSocket connected");
+    };
+
+    ws.onmessage = (event) => {
+        try {
+            const msg = JSON.parse(event.data);
+            if (msg.payload) {
+                handleTelemetry(msg);
+            }
+        } catch (e) {
+            console.error("Failed to parse WS message:", e);
+        }
+    };
+
+    ws.onclose = () => {
+        setStatus("disconnected", "Disconnected");
+        console.log("WebSocket closed, reconnecting in", reconnectDelay, "ms");
+        scheduleReconnect();
+    };
+
+    ws.onerror = (e) => {
+        console.error("WebSocket error:", e);
+        setStatus("disconnected", "Error");
+    };
+}
+
+function scheduleReconnect() {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        reconnectDelay = Math.min(reconnectDelay * 2, 30000);
+        connect();
+    }, reconnectDelay);
+}
+
+function handleTelemetry(msg) {
+    const payload = msg.payload;
+    pushSample(msg);
+    updateGauges(payload);
+
+    // Update footer stats periodically
+    updateFooterStats();
+}
+
+async function updateFooterStats() {
+    try {
+        const resp = await fetch(`${API_BASE}/stats`);
+        if (resp.ok) {
+            const stats = await resp.json();
+            document.getElementById("footer-stats").textContent =
+                `${stats.samples_received || 0} samples · ` +
+                `${stats.ws_clients_connected || 0} clients · ` +
+                `session ${stats.session_id?.substring(0, 8) || "---"}`;
+        }
+    } catch (e) {
+        // Ignore stats errors
+    }
+}
+
+// Fetch initial history on load
+async function loadHistory() {
+    try {
+        const resp = await fetch(`${API_BASE}/telemetry/history?limit=300`);
+        if (resp.ok) {
+            const data = await resp.json();
+            for (const sample of data.samples) {
+                pushSample(sample);
+            }
+            if (data.samples.length > 0) {
+                const latest = data.samples[data.samples.length - 1];
+                if (latest.payload) {
+                    updateGauges(latest.payload);
+                }
+            }
+            console.log(`Loaded ${data.samples.length} historical samples`);
+        }
+    } catch (e) {
+        console.warn("Failed to load history:", e);
+    }
+}
+
+// Start
+document.addEventListener("DOMContentLoaded", () => {
+    loadHistory();
+    connect();
+    updateFooterStats();
+    setInterval(updateFooterStats, 5000);
+});
