@@ -1,0 +1,66 @@
+name: kmc
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: kmc
+      POSTGRES_DB: kmc
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./core-api/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      retries: 15
+    networks:
+      - internal
+
+  core-api:
+    build: ./core-api
+    image: kmc/core-api:0.1.0
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://postgres:kmc@db:5432/kmc
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - internal
+
+  bridge:
+    build: ./bridge
+    image: kmc/bridge:0.1.0
+    environment:
+      KOS_HOST: host.docker.internal
+      KOS_PORT: "5410"
+      CPU_INDEX: "1"
+      CORE_API_URL: http://core-api:8000
+      EXECUTOR_SCRIPT: executor
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - core-api
+    networks:
+      - internal
+
+  web:
+    build: ./web
+    image: kmc/web:0.1.0
+    ports:
+      - "8080:80"
+    environment:
+      CORE_API_URL: http://core-api:8000
+      PORT: "80"
+    depends_on:
+      - core-api
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  pgdata:
