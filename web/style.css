@@ -318,6 +318,57 @@ main {
 .ascent-legend .lg-flow { color: var(--accent); }
 .ascent-legend .lg-proj { color: var(--accent-yellow); }
 .ascent-legend .lg-apo { color: var(--accent-green); }
+.ascent-legend .lg-vessel { color: var(--accent-red); }
+
+.panel-mode {
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    text-align: center;
+}
+
+#orbitpanel {
+    width: 100%;
+    height: 300px;
+    display: block;
+}
+
+/* Steering mode indicator + active guide button */
+.steer-mode {
+    font-size: 0.8rem;
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums;
+}
+
+.steer-mode b {
+    color: var(--accent-green);
+}
+
+.cmd-btn.active {
+    background: var(--accent-green);
+    border-color: var(--accent-green);
+    color: var(--bg);
+}
+
+/* Setting dials */
+.cmd-dials {
+    align-items: flex-start;
+}
+
+.dial-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+
+.dial {
+    width: 130px;
+    height: 130px;
+    cursor: crosshair;
+    touch-action: none;
+}
 
 /* Commands */
 .cmd-row {

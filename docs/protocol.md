@@ -39,7 +39,7 @@ them via `TERMINAL:INPUT` (buffered, non-blocking `HASCHAR`/`GETCHAR`).
 | `GUIDE <id> RETROGRADE` | `LOCK STEERING TO RETROGRADE.` | state |
 | `GUIDE <id> UP` | `LOCK STEERING TO UP.` | state |
 | `GUIDE <id> KILL` | `LOCK STEERING TO "kill".` | state |
-| `GUIDE <id> HEADING <h> <p>` | `LOCK STEERING TO HEADING(h, p)` — h clamped [0,360], p clamped [-10,90] | state |
+| `GUIDE <id> HEADING <h> <p> [<r>]` | `LOCK STEERING TO HEADING(h, p)` or `HEADING(h, p, r)` when roll present — h clamped [0,360], p clamped [-10,90], r clamped [-180,180] | state |
 | `THROTTLE <id> <v>` | `LOCK THROTTLE TO v` — v clamped [0,1] | state |
 
 Every order — including duplicates — gets an `ACK`. Event verbs keep a
@@ -57,7 +57,7 @@ the input, so faster typing is not lossy, just queued.
 | `POST /api/telemetry` | bridge → core-api | One telemetry sample (JSON payload) |
 | `GET /api/bridge/poll?game_connected=<bool>` | bridge → core-api | Heartbeat + pickup of SENT rows; returns `[{short_id, attempts, line}]` |
 | `POST /api/bridge/ack` | bridge → core-api | `{short_id, dup}` or `{short_id, nak: reason}` |
-| `POST /api/commands` | UI → core-api | Enqueue `{verb, target?, heading?, pitch?, value?}` → PENDING row |
+| `POST /api/commands` | UI → core-api | Enqueue `{verb, target?, heading?, pitch?, roll?, value?}` → PENDING row |
 | `GET /api/commands` | UI → core-api | Outbox rows (newest first) |
 | `GET /api/stats` | UI → core-api | Counters incl. `commands_sent/acked`, `redeliveries`, `deduped_at_executor`, link state |
 | `WS /ws/telemetry` | core-api → UI | Live messages: telemetry (`payload`), `{"type":"reset"}`, `{"type":"command","event":...}` |

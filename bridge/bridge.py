@@ -128,6 +128,10 @@ class Bridge:
         if "Choose a CPU" in response_clean:
             log.error("ATTACH FAILED: menu re-displayed (selection not accepted). Response: %r", response_clean[:300])
             raise ConnectionError("CPU attach rejected by server")
+        if "No such number" in response_clean or "<NONE>" in response_clean:
+            log.error("ATTACH FAILED: no CPU #%s on the menu (no vessel with a powered kOS CPU loaded?). Response: %r",
+                      CPU_INDEX, response_clean[:300])
+            raise ConnectionError("CPU attach rejected by server")
         self.attached = True
         log.info("Attached. Watching telemetry stream (executor must be running).")
 
@@ -191,6 +195,9 @@ class Bridge:
         response_clean = strip_escape_sequences(response)
         if "Garbled" in response_clean or "Choose a CPU" in response_clean:
             log.error("Re-attach failed: %r", response_clean[:200])
+            raise ConnectionError("Re-attach rejected")
+        if "No such number" in response_clean or "<NONE>" in response_clean:
+            log.error("Re-attach failed: CPU #%s gone from menu: %r", CPU_INDEX, response_clean[:200])
             raise ConnectionError("Re-attach rejected")
         self.attached = True
         log.info("Re-attached successfully.")

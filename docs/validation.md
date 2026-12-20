@@ -101,6 +101,24 @@ function, `LOCK` inside a function, `ELSE IF` chains.
 | `bridge/tests/test_parser.py` | 25/25 PASS — incl. ACK/NAK parsing, `DUP` flag, ACK glued to noise via cursor moves, ACK split across TCP segments, invalid-id rejection, ACK interleaved between telemetry frames (regression test for an inter-frame swallowing bug found during milestone 2) |
 | `core-api/test_dispatcher.py` | 8/8 PASS — PENDING→SENT→ACKED, one-in-flight, ACK timeout → backoff → redelivery, max attempts → FAILED, bridge stale → SENT recovery, game offline → no dispatch + ordered flush, NAK → retry → FAILED, dup ACK counter, unknown ACK/NAK ignored |
 
+### 4.5 Guidance UI batch (executor v0.3 + dashboard dials)
+
+Executor v0.3 additions: `steering` mode tracking (`NONE`/`PROGRADE`/
+`RETROGRADE`/`UP`/`KILL`/`HEADING`), `ta` (true anomaly), ship-frame
+prograde components `prog_x/y/z`, and `GUIDE <id> HEADING <h> <p> [r]`
+with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
+
+| Check | Result |
+|---|---|
+| Executor v0.3 in-game: banner, `ACK` for `HEADING 90 45 30` (with roll) and `PROGRADE` | PASS (typed via telnet, `ACK bb000001` / `ACK bb000002`) |
+| `steering` field transitions NONE→PROGRADE, `ta` present in telemetry | PASS (observed in live stream) |
+| JS syntax (dashboard.js, app.js) | PASS (`new Function` parse) |
+| Mock-DOM functional tests (44 assertions) | PASS — dial angle math (hdg/pitch/roll mappings, wraps, clamps), needle angles, debounced auto-send bodies (`GUIDE HEADING h p r`, `THROTTLE v`), steering button highlight, contextual panel switch at 100 km, orbit vessel position at ta=0/90/180 vs peri/apo markers, navball P/R markers incl. rim-clamp alpha and degenerate directly-behind skip |
+| `python -m py_compile` (core-api, bridge) | PASS |
+| Bridge attach with no CPU on menu (`<NONE>`) | PASS after fix — previously falsely reported "Attached" and hung; now raises, reconnect loop retries with backoff until a vessel CPU appears |
+| Live E2E of dial auto-send → ACK → `steering:"HEADING"` | PENDING — vessel splashed (T+183 s) before flight test; bridge is retrying, ready when a ship is loaded |
+| Visual check of prograde/retrograde marker positions + roll sign vs stock navball | PENDING — needs in-flight comparison |
+
 ## 5. Known limitations (honest list)
 
 - Command channel latency: ~1 s round trip (typing pace + 1 char/frame

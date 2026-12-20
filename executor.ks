@@ -30,6 +30,7 @@ SET tMissionStart TO TIME:SECONDS.
 // --- command input state ---
 SET tLine TO "".
 SET tDedup TO LIST().
+SET tSteerMode TO "NONE".
 
 // --- helpers ---
 
@@ -72,15 +73,19 @@ FUNCTION handleGuide {
     SET tTarget TO tToks[2]:TOUPPER.
     IF tTarget = "PROGRADE" {
         LOCK STEERING TO PROGRADE.
+        SET tSteerMode TO "PROGRADE".
         PRINT "ACK " + tId.
     } ELSE IF tTarget = "RETROGRADE" {
         LOCK STEERING TO RETROGRADE.
+        SET tSteerMode TO "RETROGRADE".
         PRINT "ACK " + tId.
     } ELSE IF tTarget = "UP" {
         LOCK STEERING TO UP.
+        SET tSteerMode TO "UP".
         PRINT "ACK " + tId.
     } ELSE IF tTarget = "KILL" {
         LOCK STEERING TO "kill".
+        SET tSteerMode TO "KILL".
         PRINT "ACK " + tId.
     } ELSE IF tTarget = "HEADING" {
         IF tToks:LENGTH < 5 {
@@ -93,12 +98,25 @@ FUNCTION handleGuide {
             PRINT "NAK " + tId + " badnums".
             RETURN.
         }
+        // Optional 6th token: roll about the longitudinal axis.
+        SET tR TO 0.
+        IF tToks:LENGTH >= 6 {
+            SET tR TO tToks[5]:TONUMBER(-999).
+            IF tR = -999 {
+                PRINT "NAK " + tId + " badnums".
+                RETURN.
+            }
+        }
         // Clamp per PLAN 4.3: pitch [-10, 90], heading [0, 360].
+        // Roll clamped [-180, 180].
         IF tP > 90 { SET tP TO 90. }
         IF tP < -10 { SET tP TO -10. }
         IF tH < 0 { SET tH TO 0. }
         IF tH > 360 { SET tH TO 360. }
-        LOCK STEERING TO HEADING(tH, tP).
+        IF tR > 180 { SET tR TO 180. }
+        IF tR < -180 { SET tR TO -180. }
+        LOCK STEERING TO HEADING(tH, tP, tR).
+        SET tSteerMode TO "HEADING".
         PRINT "ACK " + tId.
     } ELSE {
         PRINT "NAK " + tId + " badtarget".
@@ -154,6 +172,7 @@ FUNCTION handleLine {
             dedupAdd(tCmdId).
             LOCK THROTTLE TO 0.
             LOCK STEERING TO "kill".
+            SET tSteerMode TO "KILL".
             PRINT "ACK " + tCmdId.
         }
     } ELSE IF tVerb = "GUIDE" {
@@ -184,11 +203,13 @@ FUNCTION printTelemetry {
     SET tPeri TO -1.
     SET tIncl TO -1.
     SET tEcc TO -1.
+    SET tTA TO -1.
     IF SHIP:HASORBIT {
         SET tApo TO SHIP:ORBIT:APOAPSIS.
         SET tPeri TO SHIP:ORBIT:PERIAPSIS.
         SET tIncl TO SHIP:ORBIT:INCLINATION.
         SET tEcc TO SHIP:ORBIT:ECCENTRICITY.
+        SET tTA TO SHIP:ORBIT:TRUEANOMALY.
     }
 
     SET tLat TO SHIP:LATITUDE.
@@ -270,6 +291,17 @@ FUNCTION printTelemetry {
         }
     }
 
+    // --- prograde direction in ship frame (for navball markers) ---
+    // Components: x = right, y = up, z = forward (nose).
+    // Retrograde is the exact negation — computed dashboard-side.
+    // Axis convention (x=right, y=up, z=forward) to be confirmed
+    // visually against the stock navball in flight.
+    SET tShipRight TO SHIP:FACING * V(1,0,0).
+    SET tProgVec TO PROGRADE:VECTOR.
+    SET tProgX TO VDOT(tProgVec, tShipRight).
+    SET tProgY TO VDOT(tProgVec, tShipUp).
+    SET tProgZ TO VDOT(tProgVec, tFacingVec).
+
     SET tJson TO "{".
     SET tJson TO tJson + jq("ut") + ":" + jf(tUt, 1) + ",".
     SET tJson TO tJson + jq("boot") + ":" + jf(tMissionStart, 0) + ",".
@@ -304,6 +336,11 @@ FUNCTION printTelemetry {
     SET tJson TO tJson + jq("pitch") + ":" + jf(tPitch, 1) + ",".
     SET tJson TO tJson + jq("heading") + ":" + jf(tHead, 1) + ",".
     SET tJson TO tJson + jq("roll") + ":" + jf(tRoll, 1) + ",".
+    SET tJson TO tJson + jq("steering") + ":" + jq(tSteerMode) + ",".
+    SET tJson TO tJson + jq("ta") + ":" + jf(tTA, 1) + ",".
+    SET tJson TO tJson + jq("prog_x") + ":" + jf(tProgX, 3) + ",".
+    SET tJson TO tJson + jq("prog_y") + ":" + jf(tProgY, 3) + ",".
+    SET tJson TO tJson + jq("prog_z") + ":" + jf(tProgZ, 3) + ",".
     SET tJson TO tJson + jq("has_atm") + ":" + jq(tHasAtm:TOSTRING).
     SET tJson TO tJson + "}".
 
@@ -313,7 +350,7 @@ FUNCTION printTelemetry {
 // --- main loop ---
 
 CLEARSCREEN.
-PRINT "KMC executor v0.2 — telemetry + commands".
+PRINT "KMC executor v0.3 — telemetry + commands".
 PRINT "Telemetry every " + tTelemPeriod + "s; orders via terminal input.".
 PRINT "".
 

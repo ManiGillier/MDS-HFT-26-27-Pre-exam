@@ -75,6 +75,10 @@ def build_line(row: dict) -> str:
             pi = p.get("pitch", 0)
             h = int(h) if float(h).is_integer() else h
             pi = int(pi) if float(pi).is_integer() else pi
+            if "roll" in p:
+                r = p["roll"]
+                r = int(r) if float(r).is_integer() else r
+                return f"GUIDE {sid} HEADING {h} {pi} {r}"
             return f"GUIDE {sid} HEADING {h} {pi}"
         return f"GUIDE {sid} {target}"
     if verb == "THROTTLE":
@@ -167,6 +171,11 @@ class TelemetrySample(BaseModel):
     solid_fuel_max: float | None = None
     g_force: float | None = None
     has_atm: str | None = None
+    steering: str | None = None
+    ta: float | None = None
+    prog_x: float | None = None
+    prog_y: float | None = None
+    prog_z: float | None = None
 
     class Config:
         extra = "allow"  # accept fields we don't know about yet
@@ -318,6 +327,7 @@ class CommandRequest(BaseModel):
     target: str | None = None       # GUIDE: PROGRADE|RETROGRADE|UP|KILL|HEADING
     heading: float | None = None    # GUIDE HEADING: compass 0-360
     pitch: float | None = None      # GUIDE HEADING: pitch, clamped [-10, 90]
+    roll: float | None = None       # GUIDE HEADING: roll, clamped [-180, 180]
     value: float | None = None      # THROTTLE: 0..1
 
 
@@ -352,6 +362,8 @@ async def enqueue_command(req: CommandRequest):
             p = min(max(req.pitch, -10.0), 90.0)
             payload["heading"] = h
             payload["pitch"] = p
+            if req.roll is not None:
+                payload["roll"] = min(max(req.roll, -180.0), 180.0)
     elif verb == "THROTTLE":
         cmd_class = "state"
         if req.value is None:

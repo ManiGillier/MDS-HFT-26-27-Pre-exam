@@ -6,6 +6,10 @@
 const MAX_HISTORY = 600;  // keep last 10 minutes at 1 Hz
 const history = [];
 
+// Shared command-dial state (set by the dials in app.js, read by the
+// navball heading bug). dashboard.js loads before app.js.
+var cmdDial = { heading: 90, pitch: 45, roll: 0 };
+
 function pushSample(sample) {
     history.push(sample);
     if (history.length > MAX_HISTORY) {
@@ -91,7 +95,7 @@ function updateGauges(p) {
     document.getElementById("a-pitch").textContent = hasAtt ? fmt(p.pitch, 1) + "°" : "---";
     document.getElementById("a-roll").textContent = hasAtt ? fmt(p.roll, 1) + "°" : "---";
     drawNavball(p);
-    drawAscent();
+    updateContextPanel();
 }
 
 function updateBar(id, value, max) {
@@ -277,8 +281,9 @@ function drawGroundTrack() {
     ctx.fillText(lonMax.toFixed(3) + "°", width - pad.right - 40, height - 8);
 }
 
-function drawOrbitDiagram() {
-    const canvas = document.getElementById("plot-orbit");
+function drawOrbitDiagram(canvasId) {
+    const canvas = document.getElementById(canvasId || "orbitpanel");
+    if (!canvas) return;
     const { ctx, width, height } = setupCanvas(canvas);
     ctx.clearRect(0, 0, width, height);
 
@@ -307,7 +312,7 @@ function drawOrbitDiagram() {
 
     const rKerbin = kerbinRadius * scale;
     const rApo = (kerbinRadius + apo) * scale;
-    const rPeri = (kerbinRadius + peri) * scale;
+    const rPeri = (kerbinRadius + Math.max(peri, 0)) * scale;
 
     // Draw Kerbin
     ctx.fillStyle = "#1f6feb";
@@ -319,13 +324,10 @@ function drawOrbitDiagram() {
     ctx.stroke();
 
     // Draw orbit ellipse
-    // Semi-major axis and semi-minor axis in pixels
     const sma = (rApo + rPeri) / 2;
     const ecc = latest.ecc || 0;
     const smaRatio = Math.sqrt(Math.max(0, 1 - ecc * ecc));
     const smbPix = sma * smaRatio;
-
-    // Center of ellipse is offset from focus (Kerbin center)
     const centerOffset = sma * ecc;
 
     ctx.strokeStyle = "#3fb950";
@@ -334,16 +336,29 @@ function drawOrbitDiagram() {
     ctx.ellipse(cx + centerOffset, cy, sma, smbPix, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Draw apoapsis and periapsis markers
+    // Draw apoapsis and periapsis markers (apo right, peri left of Kerbin)
     ctx.fillStyle = "#3fb950";
     ctx.beginPath(); ctx.arc(cx + centerOffset + sma, cy, 4, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "#d29922";
     ctx.beginPath(); ctx.arc(cx + centerOffset - sma, cy, 4, 0, Math.PI * 2); ctx.fill();
 
-    // Draw current position (approximate — using true anomaly if available)
-    // For simplicity, place it on the ellipse at a reasonable position
-    ctx.fillStyle = "#f85149";
-    ctx.beginPath(); ctx.arc(cx + centerOffset, cy - smbPix, 5, 0, Math.PI * 2); ctx.fill();
+    // --- Vessel position from true anomaly (executor `ta` field) ---
+    // Orbit equation r(ta) = a(1-e^2)/(1+e*cos(ta)), ta measured from
+    // periapsis. Peri is at -x (left) of the focus, apo at +x (right):
+    // screen angle phi = PI - ta. Vessel travels peri->top->apo->bottom.
+    const ta = latest.ta;
+    if (ta !== null && ta !== undefined && ta >= 0 && ecc < 1) {
+        const taRad = ta * Math.PI / 180;
+        const rPx = sma * (1 - ecc * ecc) / (1 + ecc * Math.cos(taRad));
+        const phi = Math.PI - taRad;
+        const vx = cx + rPx * Math.cos(phi);
+        const vy = cy - rPx * Math.sin(phi);
+        ctx.fillStyle = "#f85149";
+        ctx.beginPath(); ctx.arc(vx, vy, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#f85149";
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.arc(vx, vy, 9, 0, Math.PI * 2); ctx.stroke();
+    }
 
     // Labels
     ctx.fillStyle = "#8b949e";
@@ -351,6 +366,39 @@ function drawOrbitDiagram() {
     ctx.fillText("Ap: " + fmtBig(apo) + "m", cx + centerOffset + sma + 8, cy + 4);
     ctx.fillText("Pe: " + fmtBig(peri) + "m", cx + centerOffset - sma - 50, cy + 4);
     ctx.fillText("Kerbin", cx - 20, cy + rKerbin + 16);
+}
+
+// ---- Contextual panel: ascent profile < 100 km, orbital profile >= 100 km ----
+
+const PANEL_ORBIT_ALT = 100000;  // meters ASL
+let panelMode = "ascent";
+
+function updateContextPanel() {
+    const latest = history.length ? history[history.length - 1].payload : null;
+    const alt = (latest && latest.alt_asl !== null && latest.alt_asl !== undefined)
+        ? latest.alt_asl : 0;
+    const mode = alt >= PANEL_ORBIT_ALT ? "orbit" : "ascent";
+
+    if (mode !== panelMode) {
+        panelMode = mode;
+        const isOrbit = mode === "orbit";
+        document.getElementById("ascent").style.display = isOrbit ? "none" : "block";
+        document.getElementById("orbitpanel").style.display = isOrbit ? "block" : "none";
+        document.getElementById("ascent-legend").style.display = isOrbit ? "none" : "flex";
+        document.getElementById("orbit-legend").style.display = isOrbit ? "flex" : "none";
+        document.getElementById("panel-mode").textContent =
+            isOrbit ? "ORBITAL PROFILE" : "ASCENT PROFILE";
+    }
+
+    if (panelMode === "orbit") drawOrbitDiagram("orbitpanel");
+    else drawAscent();
+}
+
+function redrawAllPlots() {
+    drawAltitudePlot();
+    drawGroundTrack();
+    drawNavball();
+    updateContextPanel();
 }
 
 function drawNoData(ctx, width, height, message = "Waiting for telemetry...") {
@@ -367,6 +415,41 @@ function cardinal(heading) {
     const dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
                   "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
     return dirs[Math.round(((heading % 360) + 360) % 360 / 22.5) % 16];
+}
+
+// Draw a direction marker on the navball from ship-frame components
+// (x=right, y=up, z=forward/nose — executor prog_x/prog_y/prog_z).
+// Orthographic sphere projection: front hemisphere (z>0) maps inside
+// the ball; behind (z<0) clamps to the rim at reduced opacity.
+function drawDirMarker(ctx, cx, cy, R, x, y, z, color, label) {
+    if (x === null || x === undefined || isNaN(x)) return;
+    let sx = x, sy = y, behind = false;
+    const r2 = x * x + y * y;
+    if (z < 0) {
+        const m = Math.sqrt(r2);
+        if (m < 1e-6) return;  // directly behind — no defined rim direction
+        sx = x / m; sy = y / m;
+        behind = true;
+    } else if (r2 > 1) {
+        const m = Math.sqrt(r2);
+        sx = x / m; sy = y / m;
+    }
+    const px = cx + sx * R;
+    const py = cy - sy * R;
+    ctx.globalAlpha = behind ? 0.45 : 1.0;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(px, py, 7, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.font = "bold 9px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, px, py + 0.5);
+    ctx.globalAlpha = 1.0;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
 }
 
 function drawNavball(p) {
@@ -448,6 +531,13 @@ function drawNavball(p) {
     ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.stroke();
 
+    // --- Prograde / retrograde markers (ship-frame components) ---
+    // Retrograde is the exact negation of prograde.
+    if (hasData && p.prog_x !== null && p.prog_x !== undefined) {
+        drawDirMarker(ctx, cx, cy, radius, p.prog_x, p.prog_y, p.prog_z, "#3fb950", "P");
+        drawDirMarker(ctx, cx, cy, radius, -p.prog_x, -p.prog_y, -p.prog_z, "#d29922", "R");
+    }
+
     // --- Compass ring (rotates so current heading is at top) ---
     ctx.save();
     ctx.translate(cx, cy);
@@ -486,6 +576,21 @@ function drawNavball(p) {
     ctx.lineTo(cx + 5, cy - ringR - 5);
     ctx.closePath();
     ctx.fill();
+
+    // --- Selected heading bug (jet-style target square on the ring) ---
+    // Follows the HDG dial (cmdDial.heading) — the pilot-selected heading.
+    const tgtHdg = ((cmdDial.heading % 360) + 360) % 360;
+    const bugAng = (tgtHdg - heading - 90) * Math.PI / 180;
+    const bugCos = Math.cos(bugAng), bugSin = Math.sin(bugAng);
+    const bx = cx + bugCos * ringR;
+    const by = cy + bugSin * ringR;
+    ctx.strokeStyle = "#58a6ff";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(bx - 4, by - 4, 8, 8);
+    ctx.beginPath();
+    ctx.moveTo(cx + bugCos * (ringR - 11), cy + bugSin * (ringR - 11));
+    ctx.lineTo(cx + bugCos * (ringR - 5), cy + bugSin * (ringR - 5));
+    ctx.stroke();
 
     // --- Fixed aircraft symbol ---
     ctx.strokeStyle = "#f0883e";
@@ -702,14 +807,6 @@ function drawAscent() {
     ctx.textAlign = "right";
     ctx.fillText("T+" + fmtMET(tMax), width - pad.right, height - 8);
     ctx.textAlign = "left";
-}
-
-function redrawAllPlots() {
-    drawAltitudePlot();
-    drawGroundTrack();
-    drawOrbitDiagram();
-    drawNavball();
-    drawAscent();
 }
 
 // Redraw plots periodically and on resize

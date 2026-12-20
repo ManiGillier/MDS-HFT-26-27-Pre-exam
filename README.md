@@ -86,6 +86,27 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
 - Order line format typed into the terminal: `<VERB> <cmdId> [args]`
   (cmdId = 8 hex chars). See [docs/protocol.md](docs/protocol.md).
 
+### Dashboard command panel
+
+- **Guide buttons** (PROGRADE / RETROGRADE / UP / KILL) send immediately;
+  the button matching the executor's current `steering` mode stays
+  highlighted, with a `steering: <mode>` readout.
+- **Three attitude dials** (heading / pitch / roll) are drag-to-set;
+  400 ms after the last change they auto-send
+  `GUIDE HEADING <h> <p> <r>` (no SET button). Heading dial is a compass
+  (N/E/S/W), pitch dial has the horizon at 3/9 o'clock (+90 top, −90
+  bottom), roll dial is 0 at top, clockwise positive.
+- **Throttle slider** auto-sends `THROTTLE <v>` 400 ms after the last
+  change (no SET button).
+- **Navball** shows prograde (green `P`) and retrograde (yellow `R`)
+  markers projected from the ship-frame prograde vector (rim-clamped at
+  45% alpha when behind the sphere), plus a jet-style heading bug
+  (cyan square) at the dial-selected heading.
+- **Contextual attitude panel** next to the navball: ascent profile
+  (altitude vs time + ballistic prediction) below 100 km ASL, orbital
+  profile (orbit diagram with the vessel's real position from true
+  anomaly) at 100 km and above.
+
 ## Telemetry fields
 
 All suffixes verified against the KSP-KOS/KOS `develop` branch documentation.
@@ -118,6 +139,9 @@ All suffixes verified against the KSP-KOS/KOS `develop` branch documentation.
 | `solid_fuel` / `solid_fuel_max` | `STAGE:RESOURCESLEX["SolidFuel"]` | units |
 | `g_force` | thrust / (mass × 9.81) — thrust-only G (no ACC sensor needed) | g |
 | `pitch` / `heading` / `roll` | `SHIP:FACING` + vector math (`VANG`/`VXCL`/`VDOT`/`VCRS`) | deg |
+| `steering` | executor steering mode: `NONE` `PROGRADE` `RETROGRADE` `UP` `KILL` `HEADING` | string |
+| `ta` | `SHIP:ORBIT:TRUEANOMALY` — vessel position on orbit diagram | deg |
+| `prog_x` / `prog_y` / `prog_z` | prograde direction in ship frame (`SHIP:FACING * V(1,0,0)` right, `* V(0,1,0)` up, `:VECTOR` forward, via `VDOT`) — navball prograde/retrograde markers | unit vector |
 | `boot` | `TIME:SECONDS` at script start (rounded) — unique per executor start | s |
 | `has_atm` | `SHIP:BODY:ATM:EXISTS` | bool |
 
@@ -197,7 +221,8 @@ kmc/
       executor dedup (`ACK DUP`)
 - [ ] **Milestone 3:** Chaos mode (drop ACKs, kill bridge) + recorded demo
 - [ ] **Milestone 4:** Manual guidance polish (heading/pitch dials,
-      target-vs-actual attitude)
+      target-vs-actual attitude) — dials, steering indicator, navball
+      markers implemented and mock-validated; in-flight validation pending
 - [ ] **Milestone 5 (stretch):** UI-drawn ascent curve, server-side guidance
 
 ## How AI was used

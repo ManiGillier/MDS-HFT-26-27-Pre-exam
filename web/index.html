@@ -84,18 +84,25 @@
                         </div>
                     </div>
                     <div class="ascent-wrap">
+                        <div id="panel-mode" class="panel-mode">ASCENT PROFILE</div>
                         <canvas id="ascent" width="460" height="300"></canvas>
-                        <div class="ascent-legend">
+                        <canvas id="orbitpanel" width="460" height="300" style="display:none"></canvas>
+                        <div class="ascent-legend" id="ascent-legend">
                             <span class="lg-flow">— flown</span>
                             <span class="lg-proj">- - predicted (engines off)</span>
                             <span class="lg-apo">- - apoapsis</span>
+                        </div>
+                        <div class="ascent-legend" id="orbit-legend" style="display:none">
+                            <span>Inc: <b id="o-incl">---</b>°</span>
+                            <span>Ecc: <b id="o-ecc">---</b></span>
+                            <span class="lg-vessel">● vessel position</span>
                         </div>
                     </div>
                 </div>
             </div>
         </section>
 
-        <!-- Commands (milestone 2) -->
+        <!-- Commands -->
         <section id="commands-section">
             <div class="plot-card">
                 <h2>Commands</h2>
@@ -107,18 +114,26 @@
                     <button class="cmd-btn cmd-guide" data-target="RETROGRADE">RETROGRADE</button>
                     <button class="cmd-btn cmd-guide" data-target="UP">UP</button>
                     <button class="cmd-btn cmd-guide" data-target="KILL">KILL</button>
+                    <span class="cmd-sep"></span>
+                    <span id="steer-mode" class="steer-mode">steering: ---</span>
                 </div>
-                <div class="cmd-row">
-                    <label class="cmd-label">HEADING</label>
-                    <input id="in-heading" type="number" min="0" max="360" step="1" value="90" class="cmd-input">
-                    <label class="cmd-label">PITCH</label>
-                    <input id="in-pitch" type="number" min="-10" max="90" step="1" value="45" class="cmd-input">
-                    <button id="btn-heading" class="cmd-btn cmd-guide">SET HEADING</button>
+                <div class="cmd-row cmd-dials">
+                    <div class="dial-wrap">
+                        <canvas id="dial-hdg" class="dial" width="130" height="130"></canvas>
+                        <label class="cmd-label">HDG</label>
+                    </div>
+                    <div class="dial-wrap">
+                        <canvas id="dial-pitch" class="dial" width="130" height="130"></canvas>
+                        <label class="cmd-label">PITCH</label>
+                    </div>
+                    <div class="dial-wrap">
+                        <canvas id="dial-roll" class="dial" width="130" height="130"></canvas>
+                        <label class="cmd-label">ROLL</label>
+                    </div>
                     <span class="cmd-sep"></span>
                     <label class="cmd-label">THROTTLE</label>
                     <input id="in-throttle" type="range" min="0" max="100" step="5" value="0" class="cmd-slider">
                     <span id="lbl-throttle" class="cmd-value">0%</span>
-                    <button id="btn-throttle" class="cmd-btn cmd-guide">SET</button>
                 </div>
                 <div id="cmd-console" class="cmd-console"></div>
             </div>
@@ -184,18 +199,6 @@
             <div class="plot-card">
                 <h2>Ground Track</h2>
                 <canvas id="plot-ground" width="600" height="250"></canvas>
-            </div>
-        </section>
-
-        <!-- Orbit diagram -->
-        <section id="orbit-section">
-            <div class="plot-card">
-                <h2>Orbit</h2>
-                <canvas id="plot-orbit" width="600" height="300"></canvas>
-                <div class="orbit-info">
-                    <span>Inc: <b id="o-incl">---</b>°</span>
-                    <span>Ecc: <b id="o-ecc">---</b></span>
-                </div>
             </div>
         </section>
 
