@@ -119,7 +119,11 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
 | Live E2E of dial auto-send → ACK → `steering:"HEADING"` | PENDING — vessel splashed (T+183 s) before flight test; bridge is retrying, ready when a ship is loaded |
 | Visual check of prograde/retrograde marker positions + roll sign vs stock navball | PENDING — needs in-flight comparison |
 | `GUIDE KILL` changed to `UNLOCK STEERING.` (was `LOCK STEERING TO "kill"`) so manual control returns; mode → `NONE` | DEPLOYED to archive (`Ships/Script/executor.ks`), takes effect on next CPU boot — in-game ACK + unlock behavior PENDING |
-| `ABORT` now triggers KSP's own abort action group (`ABORT ON.` = in-game Abort button/Backspace), sets throttle lever → 0 (`PILOTMAINTHROTTLE`, persists after power-off), ACKs, then `SHUTDOWN` ~1 s later from the main loop — computer powers off, all locks die with the program | **PASS in-game (2026-12-20, pad, PRELAUNCH)**: typed `ABORT te000001` via telnet → `ACK te000001` printed → `Program aborted.` → computer powered off (confirmed visually by user; CPU stayed off). Ship was on the pad; whether `ABORT ON.` visibly fired abort actions depends on editor-configured abort actions on the ship (none verified). Executor banner string was stale (said v0.3) — fixed to v0.4 after the test |
+| `ABORT` now triggers KSP's own abort action group (`ABORT ON.` = in-game Abort button/Backspace), sets throttle lever → 0 (`PILOTMAINTHROTTLE`, persists after power-off), ACKs, then `SHUTDOWN` ~1 s later from the main loop — computer powers off, all locks die with the program | **PASS in-game (2026-12-20, pad, PRELAUNCH)**: typed `ABORT te000001` via telnet → `ACK te000001` → `Program aborted.` → computer powered off (confirmed visually by user). Later the same day the user clicked **ABORT in the dashboard**: `ACK 7c062096` → power off again — full UI→game path validated |
+| Live UI command path (2026-12-20, user-driven from dashboard) | **PASS**: throttle slider auto-send (`THROTTLE 0.35`, `0.55` ACKED), dial auto-send with roll (`GUIDE HEADING 90 31 0`, `HEADING 90 4 0` ACKED), `GUIDE RETROGRADE` ACKED, `THROTTLE 0` ACKED |
+| Bridge auto-recovery after CPU power-on | **PASS**: with CPU off, attach correctly rejected (`<NONE>` check); auto-attached when CPU appeared — no manual restart needed. v0.4 banner confirmed live in bridge log |
+| Offline queue flush across reboot | **PASS**: a GUIDE typed into the dying terminal during ABORT was re-typed (attempt 3) after the executor rebooted and ACKed — at-least-once delivery worked as designed |
+| Boot-id collision after save revert | **ISSUE FOUND**: reverting/loading a save restores game UT, so a new executor instance can get the **same** boot id (rounded UT at start) as a previous session → core-api auto-reset does not fire and old/new history mix. Observed 2026-12-20; cleared manually via `POST /api/telemetry/reset` (145 rows). See known limitations |
 
 ## 5. Known limitations (honest list)
 
@@ -141,3 +145,10 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
   nowhere). The bridge stays honest via the telemetry-freshness check
   (`game_connected` = false), but after powering a CPU back on,
   restart the bridge if telemetry does not resume on its own.
+- **Boot-id collision on save revert**: the boot id is the rounded
+  universal time at executor start. Reverting a flight or loading a
+  save restores game UT, so a new executor instance can receive the
+  same boot id as an earlier session — core-api's auto-reset then
+  does not fire and old/new telemetry history mix. Workaround:
+  `POST /api/telemetry/reset` manually. A future fix could add a
+  random component to the boot id or detect `met` going backward.
