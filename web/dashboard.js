@@ -1222,10 +1222,59 @@ function drawAscent() {
         dists.push(dists[i - 1] + haversineM(a.lat, a.lon, b.lat, b.lon));
     }
 
+    // --- phase segmentation: show ONLY the ascent segment (0 -> 100 km)
+    // or ONLY the descent segment (atmosphere entry at 70 km -> ground).
+    // The exo-atmospheric "between" is never drawn, and the two phases
+    // are never mixed in one view. ---
+    const ALT_ATM = 70000;   // Kerbin atmosphere top — descent starts here
+    // Last 70 km crossing and its direction (up = ascent, down = descent)
+    let crossIdx = -1, crossDown = false;
+    for (let i = 1; i < samples.length; i++) {
+        const a0 = samples[i - 1].payload.alt_asl, a1 = samples[i].payload.alt_asl;
+        if (a0 === null || a0 === undefined || a1 === null || a1 === undefined) continue;
+        if (a0 < ALT_ATM && a1 >= ALT_ATM) { crossIdx = i; crossDown = false; }
+        else if (a0 >= ALT_ATM && a1 < ALT_ATM) { crossIdx = i; crossDown = true; }
+    }
     const latest = samples[samples.length - 1].payload;
+    const descentView = crossDown && latest.alt_asl < ALT_ATM;
+
+    let viewStart = 0, viewEnd = samples.length;
+    let frozen = false;   // segment complete, current state beyond it
+    if (descentView) {
+        // include the last above-70km fix so the trace starts at entry
+        viewStart = Math.max(0, crossIdx - 1);
+    } else {
+        // ascent segment: start -> first 100 km crossing; if 100 km was
+        // never reached: -> apex when past it, else -> now (ascending)
+        let end = samples.findIndex(s => s.payload.alt_asl >= PANEL_ORBIT_ALT);
+        if (end < 0) {
+            let maxAlt = -Infinity, maxIdx = samples.length - 1;
+            samples.forEach((s, i) => {
+                if (s.payload.alt_asl > maxAlt) { maxAlt = s.payload.alt_asl; maxIdx = i; }
+            });
+            end = (latest.alt_asl < maxAlt) ? maxIdx : samples.length - 1;
+        }
+        viewEnd = end + 1;
+        frozen = viewEnd < samples.length;
+    }
+    const viewSamples = samples.slice(viewStart, viewEnd);
+    if (viewSamples.length < 2) {
+        drawNoData(ctx, width, height, "Waiting for telemetry...");
+        return;
+    }
+    // Downrange rebased to the view start (descent view starts at 0)
+    const xBase = dists[viewStart];
+    const vd = dists.slice(viewStart, viewEnd).map(d => d - xBase);
+
+    // Phase label on the panel
+    const titleEl = document.getElementById("ascent-title");
+    const title = descentView ? "DESCENT PROFILE" : "ASCENT PROFILE";
+    if (titleEl && titleEl.textContent !== title) titleEl.textContent = title;
+
     const nowMet = latest.met;
     const curAlt = Math.max(latest.alt_asl, 0);
-    const curDist = dists[dists.length - 1];
+    const viewCurAlt = Math.max(viewSamples[viewSamples.length - 1].payload.alt_asl, 0);
+    const curDist = vd[vd.length - 1];
     const velVert = latest.vel_vert || 0;
     const velSurf = latest.vel_surface || 0;
     // horizontal (downrange) speed in the surface frame
@@ -1236,8 +1285,9 @@ function drawAscent() {
 
     // --- ballistic prediction (engines off), numeric integration with
     // altitude-varying gravity. Not drawn in orbit (centrifugal support
-    // is not modeled) or when landed/prelaunch/splashed. ---
-    const canPredict = status !== "ORBITING" && status !== "PRELAUNCH" &&
+    // is not modeled), when landed/prelaunch/splashed, or in a frozen
+    // view (the prediction describes current state, not the segment). ---
+    const canPredict = !frozen && status !== "ORBITING" && status !== "PRELAUNCH" &&
                        status !== "LANDED" && status !== "SPLASHED";
     const pred = [];
     let impactT = null;
@@ -1264,23 +1314,27 @@ function drawAscent() {
     }
 
     // --- ranges: X = downrange (nice round steps), Y = altitude ---
-    // Scan the FULL flown history so nothing ever crops off the top or
-    // right edge — e.g. a lob that peaked at 150 km and is now down at
-    // 30 km with apo null must still show its whole flown trace (the old
-    // code only looked at current/predicted values and cropped it).
+    // Scan the whole shown segment so nothing crops off the top or
+    // right edge (e.g. the 70 km entry point of a descent view whose
+    // current altitude is already down at 30 km).
     let flownMaxAlt = 0;
     let flownMaxDist = 0;
-    for (let i = 0; i < samples.length; i++) {
-        const p = samples[i].payload;
+    for (let i = 0; i < viewSamples.length; i++) {
+        const p = viewSamples[i].payload;
         if (p.alt_asl !== null && p.alt_asl !== undefined && p.alt_asl > flownMaxAlt) {
             flownMaxAlt = p.alt_asl;
         }
-        if (dists[i] > flownMaxDist) flownMaxDist = dists[i];
+        if (vd[i] > flownMaxDist) flownMaxDist = vd[i];
     }
     const rawMaxDist = Math.max(curDist, predMaxDist, flownMaxDist, 500);
     const xStep = niceStep(rawMaxDist, 4);
     const xMax = Math.ceil(rawMaxDist / xStep) * xStep;
-    const hMax = Math.max(apo ? apo * 1.12 : 0, curAlt * 1.25, predApex * 1.08,
+    // In a frozen view only the segment's own data sets the scale —
+    // current-state values (altitude, apoapsis, prediction) belong to
+    // the "between" and would squash the shown segment.
+    const hMax = Math.max(!frozen && apo ? apo * 1.12 : 0,
+                          viewCurAlt * 1.25,
+                          !frozen ? predApex * 1.08 : 0,
                           flownMaxAlt * 1.08, 200);
 
     const X = (d) => pad.left + (d / xMax) * plotW;
@@ -1306,7 +1360,7 @@ function drawAscent() {
     ctx.beginPath(); ctx.moveTo(pad.left, Y(0)); ctx.lineTo(width - pad.right, Y(0)); ctx.stroke();
 
     // --- apoapsis / periapsis lines (KSP's own prediction) ---
-    if (apo !== null && apo <= hMax) {
+    if (!frozen && apo !== null && apo <= hMax) {
         const y = Y(apo);
         ctx.strokeStyle = "#3fb950";
         ctx.setLineDash([5, 4]);
@@ -1318,7 +1372,7 @@ function drawAscent() {
         ctx.fillText("Ap " + fmtAlt(apo), width - pad.right - 4, y - 4);
         ctx.textAlign = "left";
     }
-    if (peri !== null && peri <= hMax) {
+    if (!frozen && peri !== null && peri <= hMax) {
         const y = Y(peri);
         ctx.strokeStyle = "#d29922";
         ctx.setLineDash([2, 4]);
@@ -1331,20 +1385,22 @@ function drawAscent() {
         ctx.textAlign = "left";
     }
 
-    // --- "now" separator (at current downrange) ---
+    // --- "now" separator (at current downrange) — live views only ---
     const xNow = X(curDist);
-    ctx.strokeStyle = "#30363d";
-    ctx.setLineDash([2, 3]);
-    ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(xNow, pad.top); ctx.lineTo(xNow, pad.top + plotH); ctx.stroke();
-    ctx.setLineDash([]);
+    if (!frozen) {
+        ctx.strokeStyle = "#30363d";
+        ctx.setLineDash([2, 3]);
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(xNow, pad.top); ctx.lineTo(xNow, pad.top + plotH); ctx.stroke();
+        ctx.setLineDash([]);
+    }
 
     // --- flown trace ---
     ctx.strokeStyle = "#58a6ff";
     ctx.lineWidth = 2;
     ctx.beginPath();
-    samples.forEach((s, i) => {
-        const x = X(dists[i]);
+    viewSamples.forEach((s, i) => {
+        const x = X(vd[i]);
         const y = Y(Math.max(s.payload.alt_asl, 0));
         if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
     });
@@ -1377,15 +1433,17 @@ function drawAscent() {
         }
     }
 
-    // --- current position marker ---
-    const xCur = X(curDist), yCur = Y(curAlt);
-    ctx.fillStyle = "#f0883e";
-    ctx.beginPath(); ctx.arc(xCur, yCur, 4, 0, Math.PI * 2); ctx.fill();
-    ctx.font = "bold 11px sans-serif";
-    const rightSide = xCur > width * 0.7;
-    ctx.textAlign = rightSide ? "right" : "left";
-    ctx.fillText(fmtAlt(curAlt), rightSide ? xCur - 8 : xCur + 8, yCur - 8);
-    ctx.textAlign = "left";
+    // --- current position marker — live views only ---
+    if (!frozen) {
+        const xCur = X(curDist), yCur = Y(curAlt);
+        ctx.fillStyle = "#f0883e";
+        ctx.beginPath(); ctx.arc(xCur, yCur, 4, 0, Math.PI * 2); ctx.fill();
+        ctx.font = "bold 11px sans-serif";
+        const rightSide = xCur > width * 0.7;
+        ctx.textAlign = rightSide ? "right" : "left";
+        ctx.fillText(fmtAlt(curAlt), rightSide ? xCur - 8 : xCur + 8, yCur - 8);
+        ctx.textAlign = "left";
+    }
 
     // --- downrange labels (X axis) + vertical gridlines ---
     ctx.fillStyle = "#8b949e";
@@ -1401,8 +1459,8 @@ function drawAscent() {
         }
         ctx.fillText(d === 0 ? "0" : fmtAlt(d), x, height - 16);
     }
-    // "now" caption under the separator
-    ctx.fillText("now", xNow, height - 6);
+    // "now" caption under the separator — live views only
+    if (!frozen) ctx.fillText("now", xNow, height - 6);
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
 }

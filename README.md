@@ -133,9 +133,16 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
   are always visible, stacked — the active one big on top, the other
   small below; at 100 km ASL they swap sizes and positions (CSS mode
   classes, active label highlighted). Ascent profile: altitude vs
-  downrange + ballistic prediction, auto-scaled to the **full flown
-  history** (flown max altitude/downrange, current, predicted, apoapsis)
-  so no data ever crops off the edges. Orbital profile: the orbit
+  downrange + ballistic prediction, auto-scaled to the shown segment
+  so no data ever crops off the edges. It is **phase-segmented**:
+  either the ascent (launch -> first 100 km crossing; if 100 km is
+  never reached, up to the apex) or the descent (atmosphere entry at
+  70 km -> ground, downrange re-based to 0 at entry) — the
+  exo-atmospheric "between" is never drawn and the phases never mix.
+  A completed (frozen) segment hides the now-marker, prediction and
+  apo/peri lines, which describe current state rather than the
+  segment; the panel title reads ASCENT PROFILE / DESCENT PROFILE.
+  Orbital profile: the orbit
   diagram derives the ellipse from apo/peri alone (no clamping):
   sub-orbital arcs whose periapsis lies inside Kerbin are drawn KSP
   map-view style — full ellipse with Kerbin occluding the sub-surface
