@@ -172,6 +172,9 @@ class TelemetrySample(BaseModel):
     g_force: float | None = None
     has_atm: str | None = None
     steering: str | None = None
+    cmd_h: float | None = None   # last commanded HEADING target (executor lock)
+    cmd_p: float | None = None
+    cmd_r: float | None = None
     ta: float | None = None
     prog_x: float | None = None
     prog_y: float | None = None

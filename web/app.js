@@ -44,8 +44,12 @@ function connect() {
             const msg = JSON.parse(event.data);
             if (msg.type === "reset") {
                 // Server cleared telemetry (new boot or manual reset).
-                // Clear local history so plots start fresh.
+                // Clear local history so plots start fresh, and re-arm
+                // the control sync so the dials/slider take the NEW
+                // craft's state from its first telemetry samples.
                 history.length = 0;
+                controlsInitialized = false;
+                controlsTouched = false;
                 console.log("Reset received from server (boot:", msg.boot_id + ")");
                 return;
             }
@@ -88,6 +92,7 @@ function handleTelemetry(msg) {
     pushSample(msg);
     updateGauges(payload);
     updateSteeringUI(payload);
+    syncControlsFromTelemetry(payload);
     updateFooterStats();
 }
 
@@ -138,6 +143,7 @@ async function loadHistory() {
                 if (latest.payload) {
                     updateGauges(latest.payload);
                     updateSteeringUI(latest.payload);
+                    syncControlsFromTelemetry(latest.payload);
                 }
             }
             console.log(`Loaded ${data.samples.length} historical samples`);
@@ -287,6 +293,54 @@ function updateSteeringUI(p) {
     document.querySelectorAll(".cmd-guide[data-target]").forEach(btn => {
         btn.classList.toggle("active", btn.dataset.target === mode);
     });
+}
+
+// ---- One-time control sync from telemetry ----
+// On page load the command dials and throttle slider would otherwise
+// show hardcoded defaults (90°/45°/0°, 0%). The first telemetry sample
+// with real data initializes them from the actual in-game state, so a
+// reloaded UI mid-flight shows the real attitude and throttle.
+// Skipped once the user has touched a control (their input wins).
+
+let controlsInitialized = false;
+let controlsTouched = false;
+
+function syncControlsFromTelemetry(p) {
+    if (controlsInitialized || controlsTouched || !p) return;
+    const hasAtt = p.heading !== null && p.heading !== undefined &&
+                   p.pitch !== null && p.pitch !== undefined;
+    const hasThr = p.throttle !== null && p.throttle !== undefined;
+    // When the executor holds a HEADING lock, the dials represent the
+    // COMMANDED target (cmd_h/p/r) — the actual attitude may still be
+    // slewing toward it. Otherwise they show the actual attitude.
+    const hasCmd = p.steering === "HEADING" &&
+        p.cmd_h !== null && p.cmd_h !== undefined &&
+        p.cmd_p !== null && p.cmd_p !== undefined;
+    if (!hasAtt && !hasThr && !hasCmd) return;  // wait for real data
+    controlsInitialized = true;
+
+    if (hasCmd) {
+        cmdDial.heading = ((Math.round(p.cmd_h) % 360) + 360) % 360;
+        cmdDial.pitch = Math.max(-90, Math.min(90, Math.round(p.cmd_p)));
+        if (p.cmd_r !== null && p.cmd_r !== undefined) {
+            cmdDial.roll = Math.max(-180, Math.min(180, Math.round(p.cmd_r)));
+        }
+    } else if (hasAtt) {
+        cmdDial.heading = ((Math.round(p.heading) % 360) + 360) % 360;
+        cmdDial.pitch = Math.max(-90, Math.min(90, Math.round(p.pitch)));
+        if (p.roll !== null && p.roll !== undefined) {
+            cmdDial.roll = Math.max(-180, Math.min(180, Math.round(p.roll)));
+        }
+    }
+    if (hasThr) {
+        const slider = document.getElementById("in-throttle");
+        const lbl = document.getElementById("lbl-throttle");
+        if (slider) {
+            slider.value = String(Math.round(p.throttle * 100));
+            if (lbl) lbl.textContent = slider.value + "%";
+        }
+    }
+    drawDials();
 }
 
 // ---- Auto-send (debounced) for throttle slider + attitude dials ----
@@ -458,6 +512,7 @@ function wireDial(which) {
     let dragging = false;
 
     const apply = (evt) => {
+        controlsTouched = true;
         setDialFromAngle(which, dialAngleFromEvent(canvas, evt));
         drawDials();
         scheduleDialSend();
@@ -492,6 +547,7 @@ function wireCommandButtons() {
     const lbl = document.getElementById("lbl-throttle");
     if (slider && lbl) {
         slider.addEventListener("input", () => {
+            controlsTouched = true;
             lbl.textContent = slider.value + "%";
             scheduleThrottleSend(parseFloat(slider.value) / 100);
         });

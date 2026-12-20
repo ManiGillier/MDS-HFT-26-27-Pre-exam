@@ -145,6 +145,21 @@ windows fall back to scrolling):
   throttle slider.
 - **Bottom row**: command console + durable outbox side by side.
 
+### Control sync (reload / new craft)
+
+The command dials and throttle slider never show hardcoded defaults
+after load. The first telemetry sample with real data initializes them:
+
+- **UI reload**: dials take the executor's *commanded* HEADING target
+  (`cmd_h/p/r`) when steering is in HEADING mode — the actual attitude
+  may still be slewing toward it — otherwise the actual attitude;
+  the slider takes the actual throttle. With older executors (no
+  `cmd_*` fields) it falls back to actual values.
+- **New craft load** (boot reset broadcast): the sync re-arms and the
+  dials/slider take the new craft's state from its first samples.
+- **User input wins**: once you touch a dial or the slider, telemetry
+  sync stops for that session (until the next craft reset).
+
 ## Telemetry fields
 
 All suffixes verified against the KSP-KOS/KOS `develop` branch documentation.
@@ -178,6 +193,7 @@ All suffixes verified against the KSP-KOS/KOS `develop` branch documentation.
 | `g_force` | thrust / (mass × 9.81) — thrust-only G (no ACC sensor needed) | g |
 | `pitch` / `heading` / `roll` | `SHIP:FACING` + vector math (`VANG`/`VXCL`/`VDOT`/`VCRS`) | deg |
 | `steering` | executor steering mode: `NONE` `PROGRADE` `RETROGRADE` `UP` `KILL` `HEADING` | string |
+| `cmd_h` / `cmd_p` / `cmd_r` | last commanded HEADING target (the executor's actual steering lock) — a reloaded UI shows these on the dials when `steering` is `HEADING`, instead of the mid-slew actual attitude | deg |
 | `ta` | `SHIP:ORBIT:TRUEANOMALY` — vessel position on orbit diagram | deg |
 | `prog_x` / `prog_y` / `prog_z` | prograde direction in ship frame (`SHIP:FACING * V(1,0,0)` right, `* V(0,1,0)` up, `:VECTOR` forward, via `VDOT`) — navball prograde/retrograde markers | unit vector |
 | `boot` | `TIME:SECONDS` at script start (rounded) — unique per executor start | s |

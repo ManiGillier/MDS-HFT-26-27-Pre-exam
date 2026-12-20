@@ -31,6 +31,11 @@ SET tMissionStart TO TIME:SECONDS.
 SET tLine TO "".
 SET tDedup TO LIST().
 SET tSteerMode TO "NONE".
+// Last commanded HEADING target — reported in telemetry so a reloaded
+// UI can show the commanded values (not the mid-slew actual attitude).
+SET tCmdH TO 0.
+SET tCmdP TO 0.
+SET tCmdR TO 0.
 SET tShutdownPending TO FALSE.
 
 // --- helpers ---
@@ -120,6 +125,9 @@ FUNCTION handleGuide {
         IF tR < -180 { SET tR TO -180. }
         LOCK STEERING TO HEADING(tH, tP, tR).
         SET tSteerMode TO "HEADING".
+        SET tCmdH TO tH.
+        SET tCmdP TO tP.
+        SET tCmdR TO tR.
         PRINT "ACK " + tId.
     } ELSE {
         PRINT "NAK " + tId + " badtarget".
@@ -344,6 +352,9 @@ FUNCTION printTelemetry {
     SET tJson TO tJson + jq("heading") + ":" + jf(tHead, 1) + ",".
     SET tJson TO tJson + jq("roll") + ":" + jf(tRoll, 1) + ",".
     SET tJson TO tJson + jq("steering") + ":" + jq(tSteerMode) + ",".
+    SET tJson TO tJson + jq("cmd_h") + ":" + jf(tCmdH, 1) + ",".
+    SET tJson TO tJson + jq("cmd_p") + ":" + jf(tCmdP, 1) + ",".
+    SET tJson TO tJson + jq("cmd_r") + ":" + jf(tCmdR, 1) + ",".
     SET tJson TO tJson + jq("ta") + ":" + jf(tTA, 1) + ",".
     SET tJson TO tJson + jq("prog_x") + ":" + jf(tProgX, 3) + ",".
     SET tJson TO tJson + jq("prog_y") + ":" + jf(tProgY, 3) + ",".
@@ -357,7 +368,7 @@ FUNCTION printTelemetry {
 // --- main loop ---
 
 CLEARSCREEN.
-PRINT "KMC executor v0.4 — telemetry + commands".
+PRINT "KMC executor v0.5 — telemetry + commands".
 PRINT "Telemetry every " + tTelemPeriod + "s; orders via terminal input.".
 PRINT "".
 

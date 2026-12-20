@@ -124,6 +124,8 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
 | Bridge auto-recovery after CPU power-on | **PASS**: with CPU off, attach correctly rejected (`<NONE>` check); auto-attached when CPU appeared — no manual restart needed. v0.4 banner confirmed live in bridge log |
 | Offline queue flush across reboot | **PASS**: a GUIDE typed into the dying terminal during ABORT was re-typed (attempt 3) after the executor rebooted and ACKed — at-least-once delivery worked as designed |
 | Boot-id collision after save revert | **ISSUE FOUND**: reverting/loading a save restores game UT, so a new executor instance can get the **same** boot id (rounded UT at start) as a previous session → core-api auto-reset does not fire and old/new history mix. Observed 2026-12-20; cleared manually via `POST /api/telemetry/reset` (145 rows). See known limitations |
+| Refresh breaking plots (zigzag lines) | **FIXED 2026-12-20**: WS sends latest sample on connect, then loadHistory pushed fetched history after it → array `[newest, oldest…newest]`. loadHistory now merges+sorts by (boot, ut) and dedupes; pushSample drops tail duplicates. Regression-tested (deterministic + race scenarios) |
+| Control sync on reload / new craft | **IMPLEMENTED 2026-12-20**: first real telemetry sample initializes dials+slider — commanded target (`cmd_h/p/r`, executor v0.5) when steering=HEADING, else actual attitude; WS reset re-arms sync for new craft; user touch wins within a session. 13 mock-DOM assertions PASS. Executor v0.5 deployed to archive; in-game `cmd_*` validation PENDING (activates on next CPU boot — running instance was v0.4, not rebooted mid-flight) |
 
 ## 5. Known limitations (honest list)
 
