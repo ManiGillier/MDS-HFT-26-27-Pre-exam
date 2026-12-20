@@ -95,7 +95,11 @@ UI button ──► POST /api/commands ──► commands table (PENDING)
   SAS), so afterwards no button stays lit and the readout shows `NONE`.
   PROGRADE/RETROGRADE follow the NAV frame mode: in SURFACE mode the
   UI sends `SURFPROGRADE`/`SURFRETROGRADE` and the executor locks to
-  the surface-frame velocity vector (KSP SAS behavior).
+  the surface-frame velocity vector (KSP SAS behavior). The lock
+  expression reads two globals that the executor's main loop refreshes
+  every iteration (kOS re-evaluates cooked locks each physics tick), so
+  the ship continuously tracks the turning velocity vector; below
+  0.5 m/s surface speed the last direction is held (attitude hold).
 - **ABORT** is a full panic button: it triggers KSP's own abort action
   group (`ABORT ON.` — the in-game Abort button / Backspace; configure
   abort actions on the ship in the editor, e.g. escape tower), moves
