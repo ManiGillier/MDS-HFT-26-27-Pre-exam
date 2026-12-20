@@ -26,10 +26,11 @@ import urllib.request
 import urllib.error
 
 from telnet_client import TelnetClient
-from parser import LineAssembler
+from parser import LineAssembler, strip_escape_sequences
 
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO").upper()
 logging.basicConfig(
-    level=logging.INFO,
+    level=getattr(logging, LOG_LEVEL, logging.INFO),
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 log = logging.getLogger("bridge")
@@ -81,17 +82,38 @@ class Bridge:
 
         # Read the welcome menu (wait for the ">" prompt)
         self._read_until(">", timeout=10)
-
-        # Select CPU by typing its number + Enter
-        log.info("Attaching to CPU #%s...", CPU_INDEX)
-        self.client.send_line(CPU_INDEX)
-        time.sleep(1.0)
+        # Give negotiation time to fully settle — kOS keeps negotiating
+        # for several seconds after the menu appears
+        time.sleep(3.0)
         self._read_available()
+
+        # Select CPU by typing its number + Enter, mimicking human typing.
+        # kOS docs say the Return key is 0x0D (CR) for input.
+        # Send characters slowly — the menu input parser is fragile.
+        log.info("Attaching to CPU #%s...", CPU_INDEX)
+        for ch in CPU_INDEX:
+            self.client.send(ch)
+            time.sleep(0.3)
+        self.client.send("\r")  # Return key = CR only, per kOS docs
+
+        # Wait for the server's response — it can take several seconds
+        log.info("Waiting for attach response...")
+        time.sleep(5.0)
+        response = self._read_available()
+        response_clean = strip_escape_sequences(response)
+        if "Garbled" in response_clean or "Try again" in response_clean:
+            log.error("ATTACH FAILED: server rejected selection. Response: %r", response_clean[:300])
+            raise ConnectionError("CPU attach rejected by server")
+        if "Choose a CPU" in response_clean:
+            log.error("ATTACH FAILED: menu re-displayed (selection not accepted). Response: %r", response_clean[:300])
+            raise ConnectionError("CPU attach rejected by server")
         self.attached = True
         log.info("Attached. Starting executor '%s'...", EXECUTOR_SCRIPT)
 
-        # Start the executor script
-        self.client.send_line(f"run {EXECUTOR_SCRIPT}.")
+        # Start the executor script — use CR only (kOS Return key)
+        self.client.send(f"run {EXECUTOR_SCRIPT}.")
+        time.sleep(0.3)
+        self.client.send("\r")
         time.sleep(0.5)
         self._read_available()
 
@@ -101,6 +123,7 @@ class Bridge:
             data = self.client.recv()
             if not data:
                 continue
+            log.debug("RAW: %r", data)
             lines = self.assembler.feed(data)
             for line in lines:
                 self._handle_line(line)
@@ -114,7 +137,7 @@ class Bridge:
         elif line.is_nak:
             log.warning("NAK: %s (%s)", line.nak_id, line.nak_reason)
         elif line.clean:
-            log.debug("noise: %r", line.clean[:120])
+            log.info("noise: %r", line.clean[:200])
 
     def _forward_telemetry(self, telemetry: dict) -> None:
         """POST a telemetry sample to core-api."""
