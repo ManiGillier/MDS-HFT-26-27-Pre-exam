@@ -12,6 +12,13 @@ stream, forwards telemetry, and types commands; a FastAPI backend runs
 a durable outbox with idempotent delivery (Pattern A); a vanilla JS
 dashboard renders everything live.
 
+![KMC dashboard just before liftoff](docs/media/pfd-liftoff.png)
+
+*The live dashboard just before liftoff — game-view PiP, navball with
+prograde/retrograde markers, ascent + orbital profiles, guidance dials
+(heading/pitch/roll), throttle, and the command outbox console with the
+chaos panel. Full captioned gallery: [docs/media/](docs/media/).*
+
 **Status (2026-12-21):** milestones 1–2 done and validated in-game
 (KSP 1.12.5 build 03190 + kOS v1.6.0.1); milestone 3 chaos mode
 implemented, demonstrated live and recorded (video + 9 captioned
