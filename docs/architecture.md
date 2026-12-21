@@ -23,33 +23,25 @@ for what was verified in-game see [validation.md](validation.md).
 
 ## 2. Context diagram
 
-```
-+--------------------------- HOST (Windows) ---------------------------+
-|                                                                      |
-|   KSP 1.12.5 + kOS v1.6.0.1                                          |
-|   +-------------------+      telnet 127.0.0.1:5410                   |
-|   | kOS CPU (vessel)  | <---------------------------+                |
-|   | executor.ks       |   terminal stream (VT100)   |                |
-|   | boot.ks (archive) |                             |                |
-|   +-------------------+                             |                |
-|                                                     |                |
-|   Docker Desktop (compose.yaml, 4 containers)       |                |
-|   +-------------+   +--------------+   +---------+  |                |
-|   | web :8080   |   | core-api     |   | bridge  |  |                |
-|   | static +    |   | FastAPI      |   | telnet  |──+                |
-|   | /api proxy  |──>| :8000        |   | client  |                   |
-|   +-------------+   |              |   +---------+                   |
-|          |          |  dispatcher  |                                 |
-|          | WS       |  outbox      |                                 |
-|          v          +------+-------+                                 |
-|   +------------+           |                                         |
-|   | Browser    |           | SQL                                     |
-|   | dashboard  |           v                                         |
-|   +------------+     +------------+                                  |
-|                      | Postgres |                                  |
-|                      | :5432    |                                  |
-|                      +------------+                                  |
-+----------------------------------------------------------------------+
+```mermaid
+flowchart TB
+    subgraph HOST["HOST (Windows) — KSP 1.12.5 + kOS v1.6.0.1"]
+        KSP["kOS CPU (vessel)<br/>executor.ks · boot.ks (archive)"]
+        subgraph DOCKER["Docker Desktop — compose.yaml (4 containers)"]
+            WEB["web :8080<br/>static + /api proxy"]
+            API["core-api :8000<br/>FastAPI · dispatcher · outbox"]
+            BR["bridge<br/>telnet client"]
+            DB[("Postgres :5432<br/>internal only")]
+        end
+        BROWSER["Browser<br/>dashboard"]
+    end
+    BROWSER -->|"HTTP :8080"| WEB
+    WEB -->|"proxied /api + /ws"| API
+    API -->|"SQL"| DB
+    BR -->|"POST telemetry · GET poll · POST ack"| API
+    API -->|"due commands (poll response)"| BR
+    KSP -->|"terminal stream (VT100/XTERM)<br/>telnet 127.0.0.1:5410"| BR
+    BR -->|"typed order lines<br/>host.docker.internal:5410"| KSP
 ```
 
 ## 3. Services

@@ -72,24 +72,23 @@ a stretch extension, not reached.
 
 ## 3. Architecture
 
-```text
-        user's PC                                    containers (Docker)
- ┌──────────────────────────┐       ┌──────────────────────────────────────────┐
- │ KSP 1 + kOS              │       │  web (:8080)                             │
- │  vessel kOS CPU          │◄──────┤    static files + /api proxy             │
- │  executor.ks             │       │        │                                 │
- │  - prints <<< {json} >>> │       │        ▼  HTTP/WS                        │
- │  up to 5 Hz              │       │  core-api (:8000) ──► PostgreSQL         │
- │                          │       │   - telemetry ingestion                  │
- │                          │       │   - WebSocket broadcast                  │
- └──────────▲───────────────┘       │        ▲                                 │
-            │ telnet 127.0.0.1:5410 │  ┌─────┴──────┐                          │
-            │ (host.docker.internal │  │   bridge   │  minimal telnet client   │
-            │  from container)      │  │  - attach menu                        │
-            └───────────────────────►│  │  - XTERM strip + sentinel parsing    │
-                                     │  │  - POST telemetry to core-api        │
-                                     │  └────────────┘                          │
-                                     └──────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph PC["User's PC — game runs outside Docker"]
+        KSP["KSP 1 + kOS<br/>vessel kOS CPU<br/>executor.ks + boot.ks"]
+    end
+    subgraph DOCKER["Containers (Docker compose)"]
+        WEB["web :8080<br/>static dashboard + /api proxy"]
+        API["core-api :8000<br/>FastAPI: ingestion · outbox + dispatcher · WebSocket"]
+        DB[("PostgreSQL 16<br/>telemetry · outbox · meta")]
+        BR["bridge<br/>minimal telnet client<br/>attach · XTERM strip · sentinel parsing"]
+    end
+    KSP -->|"telemetry + ACK stream<br/>telnet 127.0.0.1:5410"| BR
+    BR -->|"typed order lines<br/>host.docker.internal:5410"| KSP
+    BR -->|"POST telemetry · GET poll · POST ack"| API
+    API -->|"due commands (poll response)"| BR
+    WEB -->|"HTTP / WS"| API
+    API -->|"SQL"| DB
 ```
 
 **The game runs outside Docker**, on the user's PC. The containers reach
@@ -238,22 +237,17 @@ chaos test, live game view and landing (recorded 2026-12-21, ~34 MB);
 
 ## 8. Failure and recovery, explained
 
-```text
-UI button ──► POST /api/commands ──► commands table (PENDING)
-                                         │ dispatcher (500 ms tick)
-                                         ▼ (bridge heartbeat + game link up)
-                                     SENT ──► GET /api/bridge/poll ──► bridge
-                                         │                        │ types
-                                         │                        ▼ telnet
-                                         │                   executor.ks
-                                         │                   (TERMINAL:INPUT,
-                                         │                    dedup list)
-                                         │                        │ PRINT
-                                         │                        ▼
-                                     ACKED ◄── POST /api/bridge/ack ◄── bridge parses
-                                         │
-                    ACK timeout 5 s / NAK / bridge loss ──► PENDING (backoff
-                    1s,2s,4s… cap 30 s, max 5 attempts ──► FAILED)
+The diagram shows the **outbox row lifecycle**; the physical actor chain (UI → outbox row → dispatcher → bridge poll → typed order line → executor → ACK) is detailed in §3 and [docs/architecture.md §5](docs/architecture.md).
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: UI POST /api/commands (row durable first)
+    PENDING --> SENT: dispatcher picks up · retry backoff 1s, 2s, 4s… cap 30s
+    SENT --> ACKED: ACK received (POST /api/bridge/ack)
+    SENT --> PENDING: ACK timeout 5s / NAK / bridge loss / restart
+    PENDING --> FAILED: max 5 attempts
+    ACKED --> [*]
+    FAILED --> [*]
 ```
 
 - **At-least-once delivery**: a command may be typed more than once
