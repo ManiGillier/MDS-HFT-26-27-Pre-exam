@@ -207,7 +207,11 @@ executor returned `ACK <id> DUP`, deduped_at_executor=1, row ACKED
 
 Status: **fully verified live** — state-verb redelivery (21:19 capture
 above) and event-verb `ACK DUP` under the live chaos flag (21:36
-capture above, with in-game exactly-one-staging proof).
+capture above, with in-game exactly-one-staging proof). Video frames:
+[media/chaos-ack-loss-retry.png](media/chaos-ack-loss-retry.png)
+(01:34, 50% ACK drop + retry ladder) and
+[media/superseded.png](media/superseded.png) (02:07, the latest-wins
+fix demonstrated live).
 
 ## E4 — Link loss and recovery (3 min)
 
@@ -295,9 +299,11 @@ hold, NONE/KILL. The one real bug found in this session (stale state
 redelivery overwriting a newer ACKed command) is recorded and fixed in
 [validation.md](validation.md) §6.1.
 
-Status: **verified in flight** (capture above). Visual PFD checks
-(navball projection, profile swap at 100 km, surface/orbital prograde
-markers) still need a captioned screenshot session — see `docs/media/`.
+Status: **verified in flight** (capture above). PFD screenshots
+extracted from the demo video — see
+[media/README.md](media/README.md) (e.g. `pfd-liftoff.png`,
+`circularization-prograde.png` for the 100 km profile swap,
+`descent-profile-parachutes.png` for the descent view).
 
 ## E6 — UI-drawn flight path, server-side guidance (phase 3, stretch)
 
