@@ -12,11 +12,13 @@ stream, forwards telemetry, and types commands; a FastAPI backend runs
 a durable outbox with idempotent delivery (Pattern A); a vanilla JS
 dashboard renders everything live.
 
-**Status (2026-12-20):** milestones 1–2 done and validated in-game
+**Status (2026-12-21):** milestones 1–2 done and validated in-game
 (KSP 1.12.5 build 03190 + kOS v1.6.0.1); milestone 3 chaos mode
-implemented, recorded demo pending; milestone 4 manual-guidance PFD
-implemented, in-flight validation pending; phase 3 (server-side
-guidance) not reached — see [Possible extensions](#16-possible-extensions).
+implemented, demonstrated live and recorded (video:
+[docs/media/demo.mp4](docs/media/demo.mp4)); milestone 4 manual-guidance
+PFD implemented and verified in flight (tracking convergence capture in
+docs/demo.md); phase 3 (server-side guidance) not reached — see
+[Possible extensions](#16-possible-extensions).
 
 ```bash
 docker compose up --build
@@ -214,8 +216,10 @@ Real captures are quoted inline in docs/demo.md and
 (telemetry frame, `ACK`/`NAK`/`DUP` lines, service logs, attach-menu
 noise). **Nothing is invented** — experiments not yet captured live are
 labeled *capture pending*. Recorded-demo procedure:
-[docs/demo-script.md](docs/demo-script.md); media goes to
-[`docs/media/`](docs/media/) (currently pending).
+[docs/demo-script.md](docs/demo-script.md). **Recorded demo video**:
+[docs/media/demo.mp4](docs/media/demo.mp4) — a flight with takeoff,
+chaos test, live game view and landing (recorded 2026-12-21, ~34 MB);
+captioned screenshots still pending in [`docs/media/`](docs/media/).
 
 ## 8. Failure and recovery, explained
 
@@ -332,7 +336,7 @@ kmc/
     ├── demo.md               # experiments E1–E6 with real captures
     ├── demo-script.md        # recorded-demo procedure (PLAN 5.6)
     ├── validation.md         # in-game checklist + results
-    └── media/                # demo recording + screenshots (capture pending)
+    └── media/                # demo video (demo.mp4) + screenshots (pending)
 ```
 
 ## 11. Images and registry
@@ -482,7 +486,7 @@ reflect your actual review process.)
   command executor.
 - **Random/finer boot-id component** to close the rewind-collision
   residual edge (§13).
-- **Recorded demo media** (`docs/media/`) — capture pending.
+- **Captioned demo screenshots** (`docs/media/`) — pending (video recorded).
 
 ## 17. Authors & licence
 
@@ -695,9 +699,11 @@ All suffixes verified against the KSP-KOS/KOS `develop` branch documentation.
       (STAGE/ABORT/GUIDE/THROTTLE via `TERMINAL:INPUT`) — validated
       end-to-end with the real game, including ACK-loss → redelivery →
       executor dedup (`ACK DUP`)
-- [~] **Milestone 3:** Chaos mode (drop ACKs, kill bridge) + recorded demo
-      — chaos panel implemented and unit-tested; the recorded demo itself
-      is pending (scripts: `scripts/demo-*.sh`, procedure:
+- [x] **Milestone 3:** Chaos mode (drop ACKs, kill bridge) + recorded demo
+      — chaos panel implemented, unit-tested and demonstrated live
+      (E3 captures in docs/demo.md); demo video recorded
+      ([docs/media/demo.mp4](docs/media/demo.mp4)); captioned
+      screenshots pending (scripts: `scripts/demo-*.sh`, procedure:
       [docs/demo-script.md](docs/demo-script.md))
 - [~] **Milestone 4:** Manual guidance polish (heading/pitch/roll dials,
       target-vs-actual attitude, navball markers, ascent/orbital

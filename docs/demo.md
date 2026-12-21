@@ -313,5 +313,7 @@ Kerboscript lock expression uploaded once, e.g.
 
 The full recording procedure (screen capture, shot list, the plan's
 STAGE+ABORT variant on the pad) is in [demo-script.md](demo-script.md).
-Media (mp4 + captioned png) goes to `docs/media/` — currently
-*capture pending*; see `docs/media/README.md`.
+**Done (2026-12-21):** [`media/demo.mp4`](media/demo.mp4) — a flight
+with takeoff, chaos test, live game view and landing (~34 MB).
+**Still pending:** captioned screenshots (png) — shot list in
+`docs/media/README.md`.
