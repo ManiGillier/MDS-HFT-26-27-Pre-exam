@@ -26,6 +26,11 @@ docker compose up --build
 
 Then open **http://localhost:8080** for the dashboard.
 
+**Cloning this repo:** the demo video (`docs/media/demo.mp4`, ~34 MB) is
+stored with [Git LFS](https://git-lfs.com/). Run `git lfs install` once
+**before cloning** (or `git lfs pull` afterwards) — otherwise the video
+arrives as a small pointer text file. Everything else is plain git.
+
 ## 2. What the system demonstrates, and why
 
 KMC implements the course's **Pattern A — durable outbox + at-least-once
@@ -129,6 +134,8 @@ path being demonstrated instead of bypassing it.
 **Prerequisites**
 
 - Docker Desktop (Windows/Mac) or Docker Engine (Linux)
+- [Git LFS](https://git-lfs.com/) only if you want the demo video
+  (`docs/media/demo.mp4`): run `git lfs install` before cloning
 - For live game data: **KSP 1.12.5 (build 03190) + kOS v1.6.0.1**, with
   telnet enabled and "Simulate in Background" ON
 - `executor.ks` and `boot.ks` copied into
