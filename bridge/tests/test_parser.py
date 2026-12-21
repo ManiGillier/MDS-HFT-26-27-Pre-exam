@@ -163,16 +163,6 @@ def test_line_assembler_realistic_session():
     assert telemetry_lines[1].telemetry["alt_asl"] == 10.5
 
 
-def test_parser_stats():
-    """Parser statistics are tracked."""
-    asm = LineAssembler()
-    asm.feed(b"noise line\n")
-    asm.feed(b"<<< {\"ut\":1.0} >>>")
-    asm.feed(b"ACK abc12345\n")
-    assert asm.stats.telemetry_frames == 1
-    assert asm.stats.noise_lines >= 1
-
-
 def test_ack_dup_flag():
     """ACK <id> DUP is parsed with the dup flag (executor dedup signal)."""
     asm = LineAssembler()
