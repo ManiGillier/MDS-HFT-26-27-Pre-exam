@@ -2,7 +2,7 @@
 
 **PVL topic:** KSP with kOS — Telemetry and control of the rocket — Idempotent command delivery
 **Course:** Modern Distributed Systems, HFT Stuttgart, WS 2026/27
-**Team:** _GitHub handle only_
+**Team:** Mani Gillier (GitHub: [ManiGillier](https://github.com/ManiGillier))
 
 Live telemetry dashboard + command control for Kerbal Space Program 1
 vessels running kOS. A Kerboscript executor on the vessel's CPU prints
