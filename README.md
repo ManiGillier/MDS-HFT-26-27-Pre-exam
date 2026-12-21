@@ -377,6 +377,12 @@ kmc/
   docker compose up --no-build
   ```
 
+  **Verified 2026-12-21** (PVL « check from scratch »): fresh clone of the
+  public repo → `docker compose pull` (anonymous GHCR, local images deleted
+  first) → `up --no-build` → all 4 services up, `GET /api/health` returns
+  `version: 0.2.0`, dashboard served. The LFS video also downloads correctly
+  on a fresh clone.
+
 ## 12. Troubleshooting
 
 - **Game not detected / "waiting for vessel"**: telnet not enabled in
