@@ -45,7 +45,7 @@ systems column (apo/peri, delta-v per stage, fuel), strip chart.
 ```
 
 Status: **verified live** (many flights). Captioned screenshot:
-*capture pending* (see `docs/media/`).
+[media/pfd-liftoff.png](media/pfd-liftoff.png) (video frame at 00:18).
 
 ## E2 — Offline queueing: commands flush on game start (5 min)
 
@@ -315,5 +315,6 @@ The full recording procedure (screen capture, shot list, the plan's
 STAGE+ABORT variant on the pad) is in [demo-script.md](demo-script.md).
 **Done (2026-12-21):** [`media/demo.mp4`](media/demo.mp4) — a flight
 with takeoff, chaos test, live game view and landing (~34 MB).
-**Still pending:** captioned screenshots (png) — shot list in
-`docs/media/README.md`.
+**Screenshots done (2026-12-21):** 9 captioned frames extracted
+from `demo.mp4` at the pilot's timestamps — caption table in
+[media/README.md](media/README.md).

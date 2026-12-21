@@ -14,8 +14,8 @@ dashboard renders everything live.
 
 **Status (2026-12-21):** milestones 1–2 done and validated in-game
 (KSP 1.12.5 build 03190 + kOS v1.6.0.1); milestone 3 chaos mode
-implemented, demonstrated live and recorded (video:
-[docs/media/demo.mp4](docs/media/demo.mp4)); milestone 4 manual-guidance
+implemented, demonstrated live and recorded (video + 9 captioned
+screenshots: [docs/media/](docs/media/)); milestone 4 manual-guidance
 PFD implemented and verified in flight (tracking convergence capture in
 docs/demo.md); phase 3 (server-side guidance) not reached — see
 [Possible extensions](#16-possible-extensions).
@@ -204,7 +204,7 @@ real captures: **[docs/demo.md](docs/demo.md)**. Summary:
 
 | # | Experiment | Time | Status |
 |---|---|---|---|
-| E1 | Live telemetry end-to-end | 2 min | verified live; screenshot *capture pending* |
+| E1 | Live telemetry end-to-end | 2 min | verified live; screenshot `media/pfd-liftoff.png` (video frame 00:18) |
 | E2 | Commands queued while game closed flush on start | 5 min | **verified live 2026-12-20** (automated watcher run, real capture in docs/demo.md) — `scripts/demo-queue-offline.sh` |
 | E3 | **Drop-ACK → redelivery → executor dedup → exactly one effect** (centerpiece) | 3 min | **fully verified live 2026-12-20** — state verb (21:19) + event verb `ACK DUP` with in-game exactly-one-staging proof (21:36), captures in docs/demo.md — `scripts/demo-chaos-ack.sh` |
 | E4 | Link loss (stop bridge / quit game) → gap → recovery | 3 min | **verified live 2026-12-20** (real capture in docs/demo.md) |
@@ -219,7 +219,8 @@ labeled *capture pending*. Recorded-demo procedure:
 [docs/demo-script.md](docs/demo-script.md). **Recorded demo video**:
 [docs/media/demo.mp4](docs/media/demo.mp4) — a flight with takeoff,
 chaos test, live game view and landing (recorded 2026-12-21, ~34 MB);
-captioned screenshots still pending in [`docs/media/`](docs/media/).
+9 captioned screenshots extracted from the video (frames at
+00:18-10:02; caption table in [docs/media/README.md](docs/media/README.md)).
 
 ## 8. Failure and recovery, explained
 
@@ -336,7 +337,7 @@ kmc/
     ├── demo.md               # experiments E1–E6 with real captures
     ├── demo-script.md        # recorded-demo procedure (PLAN 5.6)
     ├── validation.md         # in-game checklist + results
-    └── media/                # demo video (demo.mp4) + screenshots (pending)
+    └── media/                # demo video + 9 captioned screenshots
 ```
 
 ## 11. Images and registry
@@ -486,7 +487,6 @@ reflect your actual review process.)
   command executor.
 - **Random/finer boot-id component** to close the rewind-collision
   residual edge (§13).
-- **Captioned demo screenshots** (`docs/media/`) — pending (video recorded).
 
 ## 17. Authors & licence
 
@@ -703,7 +703,7 @@ All suffixes verified against the KSP-KOS/KOS `develop` branch documentation.
       — chaos panel implemented, unit-tested and demonstrated live
       (E3 captures in docs/demo.md); demo video recorded
       ([docs/media/demo.mp4](docs/media/demo.mp4)); captioned
-      screenshots pending (scripts: `scripts/demo-*.sh`, procedure:
+      9 captioned screenshots extracted from the video (scripts: `scripts/demo-*.sh`, procedure:
       [docs/demo-script.md](docs/demo-script.md))
 - [~] **Milestone 4:** Manual guidance polish (heading/pitch/roll dials,
       target-vs-actual attitude, navball markers, ascent/orbital

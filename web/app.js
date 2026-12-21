@@ -118,7 +118,7 @@ async function updateFooterStats() {
 // Fetch initial history on load
 async function loadHistory() {
     try {
-        const resp = await fetch(`${API_BASE}/telemetry/history?limit=300`);
+        const resp = await fetch(`${API_BASE}/telemetry/history?limit=3000`);
         if (resp.ok) {
             const data = await resp.json();
             // The WS server sends the latest sample immediately on

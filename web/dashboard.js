@@ -3,7 +3,7 @@
 "use strict";
 
 // ---- Data buffer ----
-const MAX_HISTORY = 600;  // keep last 10 minutes at 1 Hz
+const MAX_HISTORY = 3000;  // keep last ~10 minutes at 5 Hz (executor v0.9.0 rate; was 600 at 1 Hz)
 const history = [];
 
 // Shared command-dial state (set by the dials in app.js, read by the
