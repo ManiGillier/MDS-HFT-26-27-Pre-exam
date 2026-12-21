@@ -24,3 +24,6 @@ scripts/*_clean.txt
 scripts/*.bin
 bridge/probe_output.txt
 bridge/menu_check.txt
+
+# Personal working notes (local only, not for the public repo)
+todo.md
