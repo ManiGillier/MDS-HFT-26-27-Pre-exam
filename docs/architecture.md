@@ -56,9 +56,9 @@ for what was verified in-game see [validation.md](validation.md).
 
 | Service | Image | Role |
 |---|---|---|
-| `web` | `kmc/web:0.1.0` (python:3.13-slim) | Serves the static dashboard and proxies `/api/*` and `/ws/*` to core-api, so the browser has a single origin (`:8080`). Python stdlib only. |
-| `core-api` | `kmc/core-api:0.1.0` (python:3.13-slim) | FastAPI. Telemetry ingestion, session-break detection, command outbox (Postgres), dispatcher state machine, chaos flags, WebSocket broadcast. |
-| `bridge` | `kmc/bridge:0.1.0` (python:3.13-slim) | Owns the telnet connection to kOS. Parses telemetry frames out of the terminal stream, types order lines into the terminal, reports ACK/NAK. Stdlib only (own minimal telnet client — Python 3.13 removed `telnetlib`). |
+| `web` | `ghcr.io/manigillier/kmc-web:0.2.0` (python:3.13-slim) | Serves the static dashboard and proxies `/api/*` and `/ws/*` to core-api, so the browser has a single origin (`:8080`). Python stdlib only. |
+| `core-api` | `ghcr.io/manigillier/kmc-core-api:0.2.0` (python:3.13-slim) | FastAPI. Telemetry ingestion, session-break detection, command outbox (Postgres), dispatcher state machine, chaos flags, WebSocket broadcast. |
+| `bridge` | `ghcr.io/manigillier/kmc-bridge:0.2.0` (python:3.13-slim) | Owns the telnet connection to kOS. Parses telemetry frames out of the terminal stream, types order lines into the terminal, reports ACK/NAK. Stdlib only (own minimal telnet client — Python 3.13 removed `telnetlib`). |
 | `db` | `postgres:16-alpine` (pinned) | Durable store: telemetry samples, command outbox rows. |
 | game side | `executor.ks`, `boot.ks` | kOS scripts archived in `Ships/Script/`. `boot.ks` (set as the CPU boot file) starts `executor.ks` automatically on CPU boot. |
 
@@ -165,10 +165,10 @@ identified by the `boot` field (game UT at executor start, rounded).
 - `boot.ks` must be set as the kOS CPU's boot filename
   (`SET BOOTFILE` … or via the kOS UI) so the executor starts with the
   CPU.
-- Container images are pinned (`kmc/*:0.1.0`, `postgres:16-alpine`,
-  `python:3.13-slim`); `compose.yaml` has `image:` next to `build:` so
-  the same files work for a registry push later. No remote registry is
-  configured for now (local commits only).
+- Container images are pinned (`ghcr.io/manigillier/kmc-*:0.2.0`, `postgres:16-alpine`,
+  `python:3.13-slim`); `compose.yaml` has `image:` next to `build:`.
+  Images are pushed to **GitHub Container Registry** (`ghcr.io/manigillier/`)
+  — see README §11 for push/pull commands and the run-without-build flow.
 - After recreating `core-api`, restart `bridge` too
   (`docker compose restart bridge`): the bridge resolves core-api's DNS
   name at connect time and can hold a stale address.

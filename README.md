@@ -351,19 +351,31 @@ kmc/
 
 | Image | Build context | Base image | Notes |
 |---|---|---|---|
-| `kmc/bridge:0.1.0` | `./bridge` | `python:3.13-slim` | stdlib only |
-| `kmc/core-api:0.1.0` | `./core-api` | `python:3.13-slim` | deps pinned in `requirements.txt` (fastapi 0.115.6, psycopg 3.2.3, …) |
-| `kmc/web:0.1.0` | `./web` | `python:3.13-slim` | stdlib only |
+| `ghcr.io/manigillier/kmc-bridge:0.2.0` | `./bridge` | `python:3.13-slim` | stdlib only |
+| `ghcr.io/manigillier/kmc-core-api:0.2.0` | `./core-api` | `python:3.13-slim` | deps pinned in `requirements.txt` (fastapi 0.115.6, psycopg 3.2.3, …) |
+| `ghcr.io/manigillier/kmc-web:0.2.0` | `./web` | `python:3.13-slim` | stdlib only |
 | `postgres:16-alpine` | — | official | pinned major.minor |
 
 - **No `latest` anywhere**; every image is version-pinned, and
-  `compose.yaml` keeps `image:` next to `build:` so the same file works
-  unchanged for a registry push.
-- **Registry: none for now** — images are local only (the project is
-  submitted with local git commits, no remote). To publish later:
-  `docker tag kmc/bridge:0.1.0 <registry>/kmc-bridge:0.1.0 && docker push
-  <registry>/kmc-bridge:0.1.0` (same for core-api/web); no compose change
-  needed beyond the image names.
+  `compose.yaml` keeps `image:` next to `build:` (PVL practical hint).
+- **Registry: GitHub Container Registry (GHCR)** — images are pushed to
+  `ghcr.io/manigillier/` and referenced by `image:` in `compose.yaml`.
+  Publish (requires `docker login ghcr.io` with a GitHub PAT scoped
+  `write:packages`):
+
+  ```bash
+  docker compose build
+  docker push ghcr.io/manigillier/kmc-bridge:0.2.0    # + kmc-core-api, kmc-web
+  ```
+
+  The GHCR packages must be set to **public** (GitHub package settings →
+  change visibility) so that anyone can pull them anonymously.
+- **Run on a machine that cannot build** (PVL practical hint):
+
+  ```bash
+  docker compose pull
+  docker compose up --no-build
+  ```
 
 ## 12. Troubleshooting
 

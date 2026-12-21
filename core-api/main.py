@@ -145,7 +145,7 @@ async def dispatcher_loop() -> None:
 app = FastAPI(
     title="KMC Core API",
     description="kOS Mission Control — telemetry ingestion and broadcast",
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -225,7 +225,7 @@ def health():
     return {
         "status": "ok",
         "session_id": SESSION_ID,
-        "version": "0.1.0",
+        "version": "0.2.0",
     }
 
 

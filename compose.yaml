@@ -18,7 +18,7 @@ services:
 
   core-api:
     build: ./core-api
-    image: kmc/core-api:0.1.0
+    image: ghcr.io/manigillier/kmc-core-api:0.2.0
     ports:
       - "8000:8000"
     environment:
@@ -31,7 +31,7 @@ services:
 
   bridge:
     build: ./bridge
-    image: kmc/bridge:0.1.0
+    image: ghcr.io/manigillier/kmc-bridge:0.2.0
     environment:
       KOS_HOST: host.docker.internal
       KOS_PORT: "5410"
@@ -46,7 +46,7 @@ services:
 
   web:
     build: ./web
-    image: kmc/web:0.1.0
+    image: ghcr.io/manigillier/kmc-web:0.2.0
     ports:
       - "8080:80"
     environment:
