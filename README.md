@@ -492,10 +492,9 @@ Honest list — these read as engineering boundaries, not weaknesses:
 
 Most of the code, configuration, and documentation was written by an AI
 assistant (Mistral Vibe). The human chose the topic and architecture,
-made the design decisions, ran and tested every part in-game, and
-reviewed the code. See [docs/validation.md](docs/validation.md) for the
-human in-game verification record. Commits carry an AI co-author
-trailer.
+made the design decisions, and ran and tested every part in-game. See
+[docs/validation.md](docs/validation.md) for the human in-game
+verification record. Commits carry an AI co-author trailer.
 
 ## 16. Possible extensions
 
