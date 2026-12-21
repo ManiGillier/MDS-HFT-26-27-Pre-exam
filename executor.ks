@@ -1,7 +1,7 @@
 // executor.ks — KMC telemetry producer + command executor
 // Kerbal Space Program 1 + kOS
 //
-// Prints telemetry lines to the terminal at 5 Hz (tTelemPeriod = 0.2 s,
+// Prints telemetry lines to the terminal on a 5 Hz gate (tTelemPeriod = 0.2 s,
 // configurable below), framed as:
 //   <<< {json} >>>
 //
@@ -16,6 +16,8 @@
 //
 // Tested with: KSP 1.12.5 (build 03190) + kOS v1.6.0.1, validated 2026-12-20
 // (full checklist: docs/validation.md)
+// v0.9.0 flight-validated 2026-12-21: 23/23 commands ACKed; telemetry
+// ~3.3 Hz effective (0.2 s gate — printTelemetry() itself is VM-bound).
 // AI assistance: written by Mistral Vibe, validated in-game by human.
 //
 // NOTE: Kerboscript escapes quotes by DOUBLING them (""), not with
@@ -25,7 +27,9 @@
 
 // --- configuration ---
 // Telemetry period in seconds (0.2 = 5 Hz). The main loop runs every
-// physics frame; the print is gated by this period. Note: at high time
+// physics frame; the print is gated by this period. The effective rate
+// is additionally bounded by printTelemetry() VM time (~0.3 s/print
+// measured 2026-12-21, i.e. ~3.3 Hz). Note: at high time
 // warp the frame rate itself collapses, so the effective rate drops
 // regardless of this setting — keep warp low while commanding.
 SET tTelemPeriod TO 0.2.
@@ -525,7 +529,7 @@ UNTIL FALSE {
         }
     }
 
-    // --- telemetry ~1 Hz ---
+    // --- telemetry (0.2 s gate; effective rate is VM-bound) ---
     IF TIME:SECONDS - tLastTelem >= tTelemPeriod {
         SET tLastTelem TO TIME:SECONDS.
         printTelemetry().

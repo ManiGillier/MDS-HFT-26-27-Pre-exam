@@ -72,7 +72,7 @@ a stretch extension, not reached.
  │  vessel kOS CPU          │◄──────┤    static files + /api proxy             │
  │  executor.ks             │       │        │                                 │
  │  - prints <<< {json} >>> │       │        ▼  HTTP/WS                        │
- │    at ~5 Hz              │       │  core-api (:8000) ──► PostgreSQL         │
+ │  up to 5 Hz              │       │  core-api (:8000) ──► PostgreSQL         │
  │                          │       │   - telemetry ingestion                  │
  │                          │       │   - WebSocket broadcast                  │
  └──────────▲───────────────┘       │        ▲                                 │
@@ -91,13 +91,13 @@ on Linux add `extra_hosts: host.docker.internal:host-gateway`).
 
 | Service | Technology | Port | Responsibility |
 |---|---|---|---|
-| `executor.ks` + `boot.ks` | Kerboscript | — | Telemetry JSON at ~5 Hz + order execution via `TERMINAL:INPUT` (ACK/NAK, dedup); auto-starts on CPU boot |
+| `executor.ks` + `boot.ks` | Kerboscript | — | Telemetry JSON at up to ~5 Hz (gate) + order execution via `TERMINAL:INPUT` (ACK/NAK, dedup); auto-starts on CPU boot |
 | `bridge` | Python 3.13 (stdlib only) | — | Telnet client: attach, parse stream, POST telemetry; polls core-api for SENT commands, types order lines, reports ACK/NAK |
 | `core-api` | Python 3.13 / FastAPI | 8000 | Telemetry ingestion → Postgres, command outbox + dispatcher state machine, WebSocket broadcast |
 | `db` | PostgreSQL 16 | internal | Telemetry time series + command outbox + meta (boot id) |
 | `web` | Python 3.13 (stdlib) + vanilla JS | 8080 | Static dashboard + /api reverse proxy |
 
-- **Telemetry path:** executor prints `<<< {json} >>>` 5×/second (~5 Hz) →
+- **Telemetry path:** executor prints `<<< {json} >>>` on a 5 Hz gate (~3.3 Hz effective measured in flight 2026-12-21 — the print itself is kOS-VM-bound) →
   bridge strips VT100 escapes, extracts sentinel frames → `POST
   /api/telemetry` → session-break detection → Postgres + WebSocket
   broadcast → dashboard.
@@ -292,7 +292,7 @@ Game-side wire format (full reference + real example session:
 
 | Frame / order line | Meaning |
 |---|---|
-| `<<< {json} >>>` | telemetry sample, ~5 Hz (fields: Appendix A) |
+| `<<< {json} >>>` | telemetry sample, 5 Hz gate / ~3.3 Hz effective (fields: Appendix A) |
 | `ACK <id>` / `ACK <id> DUP` / `NAK <id> <reason>` | order applied / duplicate not re-executed / rejected (`badverb` `badargs` `badnum` …) |
 | `STAGE <id>` · `ABORT <id>` | event commands — dedup by id |
 | `GUIDE <id> PROGRADE·RETROGRADE·SURFPROGRADE·SURFRETROGRADE·UP·KILL` | state — steering locks (surface variants track the surface velocity vector) |
@@ -412,7 +412,7 @@ kmc/
   (Ctrl+Shift+R) — the web server now sends `Cache-Control: no-cache`,
   but an old cached `app.js` can persist one last time.
 - **Time warp**: keep warp low while commanding — the executor reads
-  terminal input each frame and prints telemetry at ~5 Hz; high warp
+  terminal input each frame and prints telemetry at up to ~5 Hz; high warp
   starves both.
 - **ACKs timing out repeatedly**: raise `ACK_TIMEOUT` (core-api env,
   default 5 s) on a slow machine.
@@ -421,7 +421,7 @@ kmc/
 
 Honest list — these read as engineering boundaries, not weaknesses:
 
-- **~5 Hz telemetry with jitter**; fast events (e.g. a staging) can fall
+- **3–5 Hz telemetry with jitter** (5 Hz gate, ~3.3 Hz effective measured 2026-12-21); fast events (e.g. a staging) can fall
   between two samples. Command round-trip is typically < 1 s but is not
   hard real-time (typing ~10 ms/char + per-frame buffer drain + ACK
   timeout granularity).
@@ -465,8 +465,9 @@ Honest list — these read as engineering boundaries, not weaknesses:
   lock is harmless, so state commands need no dedup list.
 - **Single executor per vessel** (telemetry + commands on one CPU): one
   boot id, one session, simple reset semantics; the main loop
-  interleaves the 5 Hz print and input draining with verified IPU
-  headroom. A two-CPU split (dedicated telemetry CPU + command CPU) is
+  interleaves the telemetry print and input draining every frame
+  (effective ~3.3 Hz measured 2026-12-21, print is VM-bound).
+  A two-CPU split (dedicated telemetry CPU + command CPU) is
   listed in §16.
 - **Pitch unclamped** (authorized deviation from PLAN 4.3's [-10, 90]
   clamp, user request 2026-12-20, executor v0.8.3+): full manual
@@ -494,7 +495,7 @@ reflect your actual review process.)
 ## 16. Possible extensions
 
 - **Phase 3 — the grail (stretch, not reached):** draw a pitch curve in
-  the UI; a server-side guidance law reads the latest telemetry (5 Hz) and
+  the UI; a server-side guidance law reads the latest telemetry (~3–5 Hz) and
   enqueues `GUIDE <id> HEADING <azimuth> <pitch>` (state class, ABORT
   always overrides). Advanced option: compile the curve into a *single*
   Kerboscript lock expression uploaded once — e.g.

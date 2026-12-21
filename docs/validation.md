@@ -22,7 +22,7 @@ scene changes) and confirmed physical effects on screen.
 | Check | Result |
 |---|---|
 | Telemetry frames `<<< {json} >>>` at ~1 Hz (executor v0.8.x) | PASS — parsed cleanly out of the XTERM stream (cursor moves, mid-JSON wraps) |
-| Executor v0.9.0: telemetry at 5 Hz (`tTelemPeriod = 0.2`) + input buffer drained each frame | DEPLOYED to archive 2026-12-20 (bridge `TYPE_CHAR_DELAY` 0.01 s redeployed, verified in startup log) — **in-game verification pending** (activates at next CPU boot; check sample rate in DB + command round-trip) |
+| Executor v0.9.0: 5 Hz gate (`tTelemPeriod = 0.2`) + input buffer drained each frame | VERIFIED in flight 2026-12-21 (session 00:32–00:38 UTC, 1134 samples; archive copy 22:00 UTC 2026-12-20 predates the flight, previous gate was 1.0 s). Effective telemetry **~3.3 Hz** (median interval 303 ms, mean 342 ms, 44 gaps > 500 ms, max 1.76 s) — the bottleneck is `printTelemetry()` itself (~0.3 s of kOS VM time per print), not the period gate. Commands: **23/23 ACKed, none lost** (15 GUIDE, 5 STAGE, 3 THROTTLE) |
 | All schema fields | PASS — see README field table; `SHIP:SENSORS:ACC` absent without an accelerometer part, so G-force is computed from thrust/mass |
 | Attitude (pitch/heading/roll from `SHIP:FACING` + vector math) | PASS — pad state verified: `pitch=90, heading=0, roll=0`; navball renders live |
 | Delta-v per stage | PASS — `SHIP:DELTAV:CURRENT`, `STAGE:DELTAV:CURRENT`, `SHIP:DELTAV:VACUUM` |
@@ -151,10 +151,21 @@ with optional roll (`LOCK STEERING TO HEADING(h,p,r)`).
   The dispatcher is safe (`tick()` checks `bridge_alive()` first and
   recovers SENT rows); the dashboard footer now treats the vessel link
   as DOWN whenever the bridge is not alive (web/app.js fix, same day).
-- Command channel latency: ~0.4–0.6 s round trip since executor v0.9.0
-  (10 ms/char typing + per-frame input buffer drain + 0.3 s poll);
-  was ~1 s at v0.8.x (20 ms/char + 1 char/frame read). Fine for
-  staging/guidance, not for fast loops.
+- Command channel latency, measured in flight 2026-12-21 (v0.9.0):
+  STAGE avg 0.90 s, THROTTLE avg 1.00 s, GUIDE avg 2.33 s (max 11.2 s —
+  consistent with 5 s ACK-timeout retries when an ACK is swallowed;
+  retry/dedup recovered every one). Budget: up to 0.3 s bridge poll +
+  ~0.3 s typing (10 ms/char) + kOS frame time. Was ~1 s at v0.8.x
+  (20 ms/char + 1 char/frame read). Fine for staging/guidance, not for
+  fast loops.
+- Effective telemetry rate is **~3.3 Hz, not the 5 Hz gate**
+  (measured 2026-12-21: median interval 303 ms over 1134 samples).
+  `printTelemetry()` builds a ~1 KB JSON via ~60 string concatenations
+  plus dozens of `SHIP:` accessor calls — ~0.3 s of kOS VM time per
+  print, so the 0.2 s gate never binds. Candidate levers if 5 Hz is
+  ever needed: raise `CONFIG:IPU` (default 150), slim the JSON, or
+  split the print across frames. **Accepted as final by the user on
+  2026-12-21 — no optimization pursued.**
 - At high time warp the executor's frame rate drops — both the input
   read rate AND the effective telemetry rate collapse (the print is
   gated per frame; observed live 2026-12-20: UT jumped +70 202 s in
