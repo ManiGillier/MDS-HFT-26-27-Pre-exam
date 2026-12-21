@@ -12,6 +12,12 @@ stream, forwards telemetry, and types commands; a FastAPI backend runs
 a durable outbox with idempotent delivery (Pattern A); a vanilla JS
 dashboard renders everything live.
 
+```bash
+docker compose up --build
+```
+
+Then open **http://localhost:8080** for the dashboard.
+
 ![KMC dashboard just before liftoff](docs/media/pfd-liftoff.png)
 
 *The live dashboard just before liftoff — game-view PiP, navball with
@@ -26,12 +32,6 @@ screenshots: [docs/media/](docs/media/)); milestone 4 manual-guidance
 PFD implemented and verified in flight (tracking convergence capture in
 docs/demo.md); phase 3 (server-side guidance) not reached — see
 [Possible extensions](#16-possible-extensions).
-
-```bash
-docker compose up --build
-```
-
-Then open **http://localhost:8080** for the dashboard.
 
 **Cloning this repo:** the demo video (`docs/media/demo.mp4`, ~34 MB) is
 stored with [Git LFS](https://git-lfs.com/). Run `git lfs install` once
@@ -218,11 +218,11 @@ real captures: **[docs/demo.md](docs/demo.md)**. Summary:
 
 | # | Experiment | Time | Status |
 |---|---|---|---|
-| E1 | Live telemetry end-to-end | 2 min | verified live; screenshot `media/pfd-liftoff.png` (video frame 00:18) |
+| E1 | Live telemetry end-to-end | 2 min | verified live; screenshot `docs/media/pfd-liftoff.png` (video frame 00:18) |
 | E2 | Commands queued while game closed flush on start | 5 min | **verified live 2026-12-20** (automated watcher run, real capture in docs/demo.md) — `scripts/demo-queue-offline.sh` |
 | E3 | **Drop-ACK → redelivery → executor dedup → exactly one effect** (centerpiece) | 3 min | **fully verified live 2026-12-20** — state verb (21:19) + event verb `ACK DUP` with in-game exactly-one-staging proof (21:36), captures in docs/demo.md — `scripts/demo-chaos-ack.sh` |
-| E4 | Link loss (stop bridge / quit game) → gap → recovery | 3 min | **verified live 2026-12-20** (real capture in docs/demo.md) |
-| E5 | Manual guidance: `HEADING(90, 80)`, prograde hold, throttle | 5 min | **verified in flight 2026-12-20** (tracking convergence capture in docs/demo.md); PFD screenshots *pending* |
+| E4 | Link loss (stop bridge / quit game) → gap → recovery | 3 min | **verified live 2026-12-20** (bridge stop/start real capture in docs/demo.md; quit-game variant listed there, capture still pending) |
+| E5 | Manual guidance: `HEADING(90, 80)`, prograde hold, throttle | 5 min | **verified in flight 2026-12-20** (tracking convergence capture in docs/demo.md); PFD frames in the captioned gallery: `docs/media/pfd-liftoff.png` (00:18), `docs/media/circularization-prograde.png` (05:03) |
 | E6 | UI-drawn curve, server-side guidance (phase 3) | — | not reached — see §16 |
 
 Real captures are quoted inline in docs/demo.md and
@@ -495,9 +495,7 @@ assistant (Mistral Vibe). The human chose the topic and architecture,
 made the design decisions, ran and tested every part in-game, and
 reviewed the code. See [docs/validation.md](docs/validation.md) for the
 human in-game verification record. Commits carry an AI co-author
-trailer. (Course note: per PLAN 8b.4 the author should be able to
-explain the code file by file in the exam — adjust this section to
-reflect your actual review process.)
+trailer.
 
 ## 16. Possible extensions
 
@@ -523,8 +521,7 @@ reflect your actual review process.)
 
 ## 17. Authors & licence
 
-- **Authors:** _GitHub handle only_ (fill in before submission — no
-  personal data per course rules).
+- **Authors:** Mani Gillier (GitHub: [ManiGillier](https://github.com/ManiGillier)).
 - **KMC code:** MIT.
 - **Third-party components:** kOS v1.6.0.1 — **GPLv3**
   (KSP-KOS/KOS `LICENSE.md`), used as a mod dependency, **not
@@ -735,13 +732,15 @@ All suffixes verified against the KSP-KOS/KOS `develop` branch documentation.
 - [x] **Milestone 3:** Chaos mode (drop ACKs, kill bridge) + recorded demo
       — chaos panel implemented, unit-tested and demonstrated live
       (E3 captures in docs/demo.md); demo video recorded
-      ([docs/media/demo.mp4](docs/media/demo.mp4)); captioned
-      9 captioned screenshots extracted from the video (scripts: `scripts/demo-*.sh`, procedure:
-      [docs/demo-script.md](docs/demo-script.md))
-- [~] **Milestone 4:** Manual guidance polish (heading/pitch/roll dials,
+      ([docs/media/demo.mp4](docs/media/demo.mp4)); 9 captioned
+      screenshots extracted from the video ([docs/media/](docs/media/),
+      extractor: `scripts/dev/extract_frames.py`); recorded-demo
+      procedure: [docs/demo-script.md](docs/demo-script.md))
+- [x] **Milestone 4:** Manual guidance polish (heading/pitch/roll dials,
       target-vs-actual attitude, navball markers, ascent/orbital
-      profiles) — implemented and pad-validated; in-flight validation
-      pending
+      profiles) — implemented and validated in flight (guidance dials,
+      prograde circularization, descent flown 2026-12-20/21; docs/demo.md
+      E5 + captioned frames in docs/media/)
 - [ ] **Milestone 5 (stretch):** server-side guidance along a UI-drawn
       curve (the ascent-curve *visualization* part is done — see
       Appendix A; the *server-side guidance* part is phase 3, §16)
